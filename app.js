@@ -478,6 +478,270 @@ function renderWash() {
   });
 }
 
+/* ---------- 洗衣：海乐实时状态 ---------- */
+/* 直接从访问者手机调海乐公开只读接口（不经过服务器/Vercel 代理：
+   机房 IP 会被海乐防火墙拦，手机流量/校园网直连实测是通的）。
+   教训（2026-12-07 诊断页）：点查询按钮必须立刻变“查询中…”并禁用；
+   结果出现后立即滚到用户眼前；接口调用 15 秒超时，失败要当场说清原因。 */
+var HAIER_BASE = 'https://yshz-user.haier-ioc.com';
+var LS_LAUNDRY_POINT = 'luoshitong_laundry_point';
+var LS_LAUNDRY_POINTS = 'luoshitong_laundry_points';
+var DEFAULT_LAUNDRY_POINT = 48435; // 20号楼一层（用户宿舍）
+var HAIER_TIMEOUT_MS = 15000;      // 接口超时
+var HAIER_REFRESH_MS = 60000;      // 自动刷新间隔
+var laundryPoints = [];            // nearPosition 返回的点位 [{id, name, idleCount, categoryCodeList}]
+var laundryPointId = DEFAULT_LAUNDRY_POINT;
+var laundryTimer = null;
+var laundryBusy = false;
+
+function friendlyHaierError(e) {
+  var m = (e && e.message) || String(e || '未知错误');
+  if (/超时/.test(m)) return '请求超时（15 秒没回应），可能是校园网慢，换手机流量试试';
+  if (/HTTP \d+/.test(m)) return '海乐服务器拒绝了请求（' + m + '），换手机流量试试';
+  if (/Failed to fetch|NetworkError|Network request failed/i.test(m)) return '网络不通（这台设备调不通海乐接口），换手机流量试试';
+  return m;
+}
+function haierFetch(path, body) {
+  var ctrl = new AbortController();
+  var timer = setTimeout(function () { ctrl.abort(); }, HAIER_TIMEOUT_MS);
+  return fetch(HAIER_BASE + '/' + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: ctrl.signal
+  }).then(function (r) {
+    clearTimeout(timer);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }).catch(function (e) {
+    clearTimeout(timer);
+    if (e && e.name === 'AbortError') throw new Error('请求超时（15 秒没回应）');
+    throw e;
+  });
+}
+/* 楼栋分组：去掉名字末尾的楼层部分（容忍 1楼 / 2F / 三F / 一层等混用，
+   同一栋楼的不同写法分到同一组）。
+   “20号楼一层”→“20号楼”，“12号楼三F”→“12号楼”，“漯河食品15号楼1F”→“漯河食品15号楼”。
+   没有楼层后缀的名字（如校外点位“五里岗4组184号”）用全名自成一组。 */
+function laundryGroupOf(name) {
+  var n = String(name || '').trim();
+  if (!n) return '其他';
+  var m = n.match(/^(.*?)(?:\d+\s*[fF]|[一二三四五六七八九十百]+\s*[fF]|\d+\s*楼|[一二三四五六七八九十百]+\s*楼|\d+\s*层|[一二三四五六七八九十百]+\s*层)$/);
+  if (m) {
+    var g = m[1].replace(/\s+$/, '');
+    return g || '其他'; // 名字本身就是楼层（如“1F”），没剩楼栋部分
+  }
+  return n;
+}
+function readLaundryCache() {
+  try {
+    var raw = localStorage.getItem(LS_LAUNDRY_POINTS);
+    if (!raw) return null;
+    var cached = JSON.parse(raw);
+    if (cached && Array.isArray(cached.items) && cached.items.length) return cached.items;
+  } catch (e) { /* 损坏则当无缓存 */ }
+  return null;
+}
+function loadLaundryPoints() {
+  return haierFetch('position/nearPosition', { lng: 113.98402, lat: 33.63332, page: 1, pageSize: 100 })
+    .then(function (j) {
+      if (!j || j.code !== 0 || !j.data || !Array.isArray(j.data.items)) {
+        throw new Error('接口返回异常（code ' + (j && j.code) + '）');
+      }
+      laundryPoints = j.data.items;
+      try { localStorage.setItem(LS_LAUNDRY_POINTS, JSON.stringify({ ts: Date.now(), items: laundryPoints })); } catch (e) { /* 忽略 */ }
+      return { ok: true, stale: false };
+    })
+    .catch(function (e) {
+      var cached = readLaundryCache();
+      if (cached) { laundryPoints = cached; return { ok: true, stale: true, error: e }; }
+      return { ok: false, stale: false, error: e };
+    });
+}
+function ensureLaundryPoint() {
+  var has = false;
+  laundryPoints.forEach(function (p) { if (p.id === laundryPointId) has = true; });
+  if (has) return;
+  var hasDefault = false;
+  laundryPoints.forEach(function (p) { if (p.id === DEFAULT_LAUNDRY_POINT) hasDefault = true; });
+  laundryPointId = hasDefault ? DEFAULT_LAUNDRY_POINT : (laundryPoints[0] ? laundryPoints[0].id : DEFAULT_LAUNDRY_POINT);
+}
+function renderLaundryPoints() {
+  var sel = $('#laundry-point');
+  if (!sel) return;
+  if (!laundryPoints.length) {
+    sel.innerHTML = '<option value="' + DEFAULT_LAUNDRY_POINT + '">20号楼一层（默认）</option>';
+    sel.value = String(laundryPointId);
+    return;
+  }
+  var groups = {}, order = [];
+  laundryPoints.forEach(function (p) {
+    var g = laundryGroupOf(p.name);
+    if (!groups[g]) { groups[g] = []; order.push(g); }
+    groups[g].push(p);
+  });
+  var html = '';
+  order.forEach(function (g) {
+    html += '<optgroup label="' + esc(g) + '">';
+    groups[g].forEach(function (p) {
+      html += '<option value="' + p.id + '"' + (p.id === laundryPointId ? ' selected' : '') + '>' +
+        esc(p.name) + (p.idleCount != null ? '（空闲 ' + p.idleCount + ' 台）' : '') + '</option>';
+    });
+    html += '</optgroup>';
+  });
+  sel.innerHTML = html;
+  sel.value = String(laundryPointId);
+}
+function currentLaundryPoint() {
+  var found = null;
+  laundryPoints.forEach(function (p) { if (p.id === laundryPointId) found = p; });
+  return found || { id: laundryPointId, name: '点位 ' + laundryPointId, idleCount: null };
+}
+function laundryStateOf(d) {
+  if (d.state === 1) return { label: '空闲', cls: 'done' };
+  if (d.state === 3) return { label: '故障', cls: 'overdue' };
+  if (d.state === 2) {
+    if (d.enableReserve && d.reserveState === 1) return { label: '运行中 · 可预约', cls: '' };
+    if (d.enableReserve) return { label: '运行中 · 已被约', cls: '' };
+    return { label: '运行中', cls: '' };
+  }
+  return { label: '未知', cls: '' };
+}
+function laundryTypeOf(name) {
+  var n = String(name || '');
+  if (/洗鞋/.test(n)) return '洗鞋机';
+  if (/烘干|洗烘|烘衣/.test(n)) return '烘干机';
+  if (/饮水/.test(n)) return '饮水机';
+  if (/淋浴/.test(n)) return '淋浴';
+  if (/吹风/.test(n)) return '吹风机';
+  return '洗衣机';
+}
+function laundryRemainMin(finishTime) {
+  if (!finishTime) return null;
+  var t = new Date(String(finishTime).replace(' ', 'T'));
+  if (isNaN(t.getTime())) return null;
+  return Math.max(0, Math.round((t - Date.now()) / 60000));
+}
+function renderLaundryDevices(items, point) {
+  var box = $('#laundry-result');
+  if (!box) return;
+  if (!items.length) {
+    box.innerHTML = '<div class="card"><div class="empty">这个点位下没有设备。</div></div>';
+    return;
+  }
+  var other = [];
+  var html = '<div class="card"><h2>' + esc(point.name) + ' · 共 ' + items.length + ' 台</h2>' +
+    (point.idleCount != null ? '<p class="muted">点位空闲 ' + point.idleCount + ' 台（列表数据）</p>' : '');
+  items.forEach(function (d) {
+    var st = laundryStateOf(d);
+    var type = laundryTypeOf(d.name);
+    var remain = (d.state === 2) ? laundryRemainMin(d.finishTime) : null;
+    var sub = type;
+    if (remain != null) sub += ' · 预计 ' + esc(d.finishTime) + ' 完成，还剩约 ' + remain + ' 分钟';
+    else if (d.state === 2 && d.finishTime) sub += ' · 预计 ' + esc(d.finishTime) + ' 完成';
+    if (/饮水|淋浴|吹风/.test(d.name || '')) other.push(d.name);
+    html += '<div class="item"><div class="item-top"><div class="item-title">' + esc(d.name || ('设备 ' + d.deviceId)) + '</div>' +
+      '<span class="pill' + (st.cls ? ' ' + st.cls : '') + '">' + st.label + '</span></div>' +
+      '<div class="item-sub">' + esc(sub) + '</div></div>';
+  });
+  html += '</div>';
+  if (other.length) {
+    html += '<div class="card"><p class="muted">💡 这里还有：' + esc(other.join('、')) + '（也在同一接口里返回，状态同上）</p></div>';
+  }
+  box.innerHTML = html;
+}
+function scrollLaundryResult() {
+  var box = $('#laundry-result');
+  if (box && box.scrollIntoView) box.scrollIntoView();
+}
+function setLaundryBusy(busy) {
+  var pairs = [['#laundry-refresh', '🔄 查一下'], ['#laundry-point-go', '查这个点位']];
+  pairs.forEach(function (pair) {
+    var btn = $(pair[0]);
+    if (!btn) return;
+    btn.disabled = busy;
+    btn.textContent = busy ? '查询中…' : pair[1];
+  });
+}
+function refreshLaundryDevices(scroll) {
+  if (laundryBusy) return Promise.resolve();
+  var status = $('#laundry-status');
+  var point = currentLaundryPoint();
+  laundryBusy = true;
+  setLaundryBusy(true);
+  status.className = 'status-line';
+  status.textContent = '正在查 ' + point.name + '…';
+  return haierFetch('position/deviceDetailPage', { positionId: point.id, page: 1, pageSize: 100 })
+    .then(function (j) {
+      if (!j || j.code !== 0 || !j.data || !Array.isArray(j.data.items)) {
+        throw new Error('接口返回异常（code ' + (j && j.code) + '）');
+      }
+      renderLaundryDevices(j.data.items, point);
+      var now = new Date();
+      status.className = 'status-line';
+      status.textContent = '已更新 ' + pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds()) + ' · 每 60 秒自动刷新';
+      if (scroll) scrollLaundryResult();
+    })
+    .catch(function (e) {
+      status.className = 'status-line err';
+      status.textContent = '查不到设备状态：' + friendlyHaierError(e) + '。点「查一下」重试。';
+      if (scroll) scrollLaundryResult();
+    })
+    .then(function () {
+      laundryBusy = false;
+      setLaundryBusy(false);
+    });
+}
+function startLaundryTimer() {
+  stopLaundryTimer();
+  laundryTimer = setInterval(function () { refreshLaundryDevices(false); }, HAIER_REFRESH_MS);
+}
+function stopLaundryTimer() {
+  if (laundryTimer) { clearInterval(laundryTimer); laundryTimer = null; }
+}
+function restoreLaundryPoint() {
+  try {
+    var saved = localStorage.getItem(LS_LAUNDRY_POINT);
+    if (saved) { var v = parseInt(saved, 10); if (v) laundryPointId = v; }
+  } catch (e) { /* 忽略 */ }
+}
+function enterLaundry() {
+  restoreLaundryPoint();
+  var status = $('#laundry-status');
+  var fallback = $('#laundry-fallback');
+  if (fallback) fallback.hidden = true;
+  if (laundryPoints.length) {
+    ensureLaundryPoint();
+    renderLaundryPoints();
+    refreshLaundryDevices(true);
+    startLaundryTimer();
+    return;
+  }
+  status.className = 'status-line';
+  status.textContent = '正在拉点位列表…';
+  loadLaundryPoints().then(function (res) {
+    if (res.ok) {
+      ensureLaundryPoint();
+      renderLaundryPoints();
+      if (res.stale) status.textContent = '点位列表是缓存的（刚才没连上海乐），设备状态仍会实时查。';
+      refreshLaundryDevices(true);
+    } else {
+      status.className = 'status-line err';
+      status.textContent = '点位列表拉不到：' + friendlyHaierError(res.error) + '。';
+      if (fallback) fallback.hidden = false;
+      renderLaundryPoints();
+      // 点位列表失败也不耽误查默认点位的设备；设备查到了就把列表失败的原因留在状态行
+      refreshLaundryDevices(true).then(function () {
+        if (status.textContent.indexOf('已更新') === 0) {
+          status.className = 'status-line err';
+          status.textContent = '点位列表拉不到：' + friendlyHaierError(res.error) + '（设备状态仍可实时查）。';
+        }
+      });
+    }
+    startLaundryTimer();
+  });
+}
+
 /* ---------- 切换 / 渲染 ---------- */
 function renderAll() {
   renderToday(); renderSchedule(); renderHomework(); renderGrades(); renderParcels(); renderPower(); renderWash();
@@ -488,6 +752,8 @@ function switchView(name) {
   if (name === 'today') renderToday();
   if (name === 'schedule') renderSchedule();
   if (name === 'import') renderImport();
+  if (name === 'laundry') enterLaundry();
+  else stopLaundryTimer(); // 离开洗衣页停掉 60 秒自动刷新
   if (name === 'life') { renderPower(); renderWash(); }
   window.scrollTo(0, 0);
 }
@@ -571,6 +837,48 @@ function bindEvents() {
   /* 顶栏班级切换 */
   var classSel = $('#class-select');
   if (classSel) classSel.addEventListener('change', function () { loadClass(classSel.value); });
+
+  /* 洗衣页 */
+  $('#laundry-refresh').addEventListener('click', function () { refreshLaundryDevices(true); });
+  $('#laundry-point').addEventListener('change', function () {
+    var v = parseInt($('#laundry-point').value, 10);
+    if (!v) return;
+    laundryPointId = v;
+    try { localStorage.setItem(LS_LAUNDRY_POINT, String(v)); } catch (e) { /* 忽略 */ }
+    refreshLaundryDevices(true);
+  });
+  $('#laundry-points-refresh').addEventListener('click', function () {
+    var btn = $('#laundry-points-refresh');
+    var status = $('#laundry-status');
+    btn.disabled = true;
+    btn.textContent = '刷新中…';
+    status.className = 'status-line';
+    status.textContent = '正在刷新点位列表…';
+    loadLaundryPoints().then(function (res) {
+      btn.disabled = false;
+      btn.textContent = '刷新点位列表';
+      if (res.ok) {
+        ensureLaundryPoint();
+        renderLaundryPoints();
+        status.textContent = res.stale ? '点位列表是缓存的（刚才没连上海乐）。' : '点位列表已刷新，共 ' + laundryPoints.length + ' 个点位。';
+        refreshLaundryDevices(true);
+      } else {
+        status.className = 'status-line err';
+        status.textContent = '点位列表拉不到：' + friendlyHaierError(res.error) + '。';
+        $('#laundry-fallback').hidden = false;
+      }
+    });
+  });
+  $('#laundry-point-go').addEventListener('click', function () {
+    var v = parseInt($('#laundry-point-id').value, 10);
+    if (!v) { alert('请先填点位 id（数字，如 48435）'); return; }
+    laundryPointId = v;
+    try { localStorage.setItem(LS_LAUNDRY_POINT, String(v)); } catch (e) { /* 忽略 */ }
+    var fallback = $('#laundry-fallback');
+    if (fallback) fallback.hidden = true;
+    renderLaundryPoints();
+    refreshLaundryDevices(true);
+  });
 
   /* 导入页 */
   $$('#import-subtabs .subtab').forEach(function (b) {

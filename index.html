@@ -94,7 +94,7 @@
     <div class="card" id="power-card"></div>
     <div class="card">
       <h2>🧺 海乐洗衣 · 饮水 · 淋浴</h2>
-      <p class="muted">洗衣、饮水、淋浴、吹风、干洗走学校「海乐生活」微信小程序，漯食通不接它的数据，只能帮你跳转和记账。</p>
+      <p class="muted">洗衣机实时空闲状态去「洗衣」页看（直接调海乐公开接口）；饮水、淋浴、吹风、干洗走学校「海乐生活」微信小程序，扫码用设备。下面是消费手动记账。</p>
       <p class="muted">打开方式：微信搜索「海乐生活」小程序 → 扫码用设备。</p>
       <form id="wash-form" class="form-inline">
         <select id="wash-type">
@@ -125,7 +125,7 @@
       <h2>ℹ️ 关于漯食通</h2>
       <p class="muted">漯食通是漯河食品工程职业大学学生自做的开源校园助手：课表、作业、成绩、快递、电费洗衣，一个页面全搞定。无广告，不收集数据。</p>
       <p class="muted">开源协议 MIT。欢迎校友一起改、一起加自己学校：新班级课表去「导入」页用图片、手动或 Excel 三种方式加；想进仓库的班级列表，把导出的 JSON 发给站长或直接提 PR。</p>
-      <p class="muted">注意：教务系统、金雀电费、海乐洗衣均不向学生开放接口，本站不做实时同步；电费、洗衣记录均为手动记账。</p>
+      <p class="muted">注意：教务系统、金雀电费不向学生开放接口，本站不做实时同步；电费、洗衣消费记录均为手动记账。洗衣机空闲状态走海乐公开接口，在「洗衣」页实时查（从你手机直接调）。</p>
     </div>
   </section>
 
@@ -229,6 +229,30 @@
       <div id="local-class-list"></div>
     </div>
   </section>
+
+  <!-- 洗衣 -->
+  <section id="view-laundry" class="view">
+    <div class="card">
+      <h2>🧺 洗衣房实时状态</h2>
+      <p class="muted">直接从你手机调海乐生活的公开接口，看每台洗衣机空不空、还要等多久。不经过任何服务器；这台设备调不通时换手机流量试试。</p>
+      <label>洗衣房（楼栋 / 楼层）
+        <select id="laundry-point"></select>
+      </label>
+      <div class="btn-row">
+        <button class="btn btn-primary" id="laundry-refresh" type="button">🔄 查一下</button>
+        <button class="btn" id="laundry-points-refresh" type="button">刷新点位列表</button>
+      </div>
+      <div class="status-line" id="laundry-status"></div>
+      <div id="laundry-fallback" hidden>
+        <p class="hint">点位列表拉不到，可能是这台设备调不通海乐接口（换手机流量试试），也可以直接填点位 id：</p>
+        <div class="form-inline">
+          <input id="laundry-point-id" type="number" placeholder="点位 id，如 48435">
+          <button class="btn" id="laundry-point-go" type="button">查这个点位</button>
+        </div>
+      </div>
+    </div>
+    <div id="laundry-result"></div>
+  </section>
 </main>
 
 <nav class="tabbar" id="tabbar">
@@ -237,6 +261,7 @@
   <button data-view="homework">📝<span>作业</span><i class="badge" id="badge-hw" hidden></i></button>
   <button data-view="grades">🎓<span>成绩</span></button>
   <button data-view="import">📥<span>导入</span></button>
+  <button data-view="laundry">🧺<span>洗衣</span></button>
   <button data-view="life">🏠<span>生活</span></button>
 </nav>
 

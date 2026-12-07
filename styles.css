@@ -243,4 +243,9 @@ input, select {
 .review-grid label.full { grid-column: 1 / -1; }
 .review-warn { color: var(--danger); }
 pre.ocr-raw { white-space: pre-wrap; word-break: break-word; font-size: 12px; background: #fffaf5; border: 1px solid var(--line); border-radius: 8px; padding: 8px; max-height: 180px; overflow: auto; }
+/* 洗衣页 */
+#laundry-result .item { margin-bottom: 8px; }
+#laundry-fallback { margin-top: 10px; }
+#laundry-fallback input { margin-top: 0; }
+
 details summary { font-size: 13px; color: var(--muted); cursor: pointer; }
