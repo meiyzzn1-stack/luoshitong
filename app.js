@@ -1,4 +1,4 @@
-/* 漯食通 v2.4 · 纯前端，无后端，数据只存 localStorage；多班级 + 图片/手动/Excel 三种课表导入 + 作者中心/建议反馈/打赏 */
+/* 漯食通 v2.4.1 · 纯前端，无后端，数据只存 localStorage；多班级 + 图片/手动/Excel 三种课表导入 + 创作者中心/建议反馈/打赏 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';

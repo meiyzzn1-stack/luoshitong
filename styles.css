@@ -273,3 +273,8 @@ textarea {
 .tip-grid img { width: 100%; max-width: 260px; border-radius: 10px; border: 1px solid var(--line); }
 .tip-grid figcaption { font-weight: 700; margin-top: 6px; font-size: 14px; }
 @media (max-width: 480px) { .tip-grid { flex-direction: column; } }
+
+/* v2.4.1 点我试试 / 创作者中心（顶栏原有规则不动） */
+.brand-side { margin-left: auto; display: flex; align-items: center; gap: 6px; flex-shrink: 0; cursor: pointer; }
+.brand-try { font-size: 11px; color: var(--accent-dark); background: var(--accent-soft); padding: 3px 8px; border-radius: 12px; white-space: nowrap; }
+.view-title { font-size: 18px; font-weight: 800; margin: 2px 0 10px; }
