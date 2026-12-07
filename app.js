@@ -1,4 +1,4 @@
-/* 漯食通 v2 · 纯前端，无后端，数据只存 localStorage；多班级 + 图片/手动/Excel 三种课表导入 */
+/* 漯食通 v2.4 · 纯前端，无后端，数据只存 localStorage；多班级 + 图片/手动/Excel 三种课表导入 + 作者中心/建议反馈/打赏 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -807,7 +807,8 @@ var HUB_OF = {
   today: 'today', study: 'study', life: 'life', mine: 'mine',
   schedule: 'study', homework: 'study', grades: 'study',
   laundry: 'life', parcels: 'life', electricity: 'life',
-  import: 'mine', about: 'mine', data: 'mine'
+  import: 'mine', about: 'mine', data: 'mine',
+  author: 'mine', feedback: 'mine', tip: 'mine'
 };
 function switchView(name) {
   $$('.view').forEach(function (v) { v.classList.toggle('active', v.id === 'view-' + name); });
@@ -831,6 +832,16 @@ function fillCourseSelects() {
     $(sel).innerHTML = names.map(function (n) { return '<option>' + esc(n) + '</option>'; }).join('') +
       '<option>其他</option>';
   });
+}
+
+/* ---------- 建议反馈：拼 mailto 发到作者邮箱 ---------- */
+function buildFeedbackMailto() {
+  var content = ($('#feedback-content').value || '').trim();
+  if (!content) return null;
+  var name = ($('#feedback-name').value || '').trim();
+  var body = content + (name ? '\n\n— ' + name : '');
+  return 'mailto:meiyzzn1@gmail.com?subject=' + encodeURIComponent('漯食通建议反馈') +
+    '&body=' + encodeURIComponent(body);
 }
 
 function bindEvents() {
@@ -956,6 +967,12 @@ function bindEvents() {
     renderLaundryPoints();
     refreshLaundryDevices(true);
     startLaundryTimer(); // 手动填 id 查点位时同样补开定时器
+  });
+
+  $('#feedback-send').addEventListener('click', function () {
+    var url = buildFeedbackMailto();
+    if (!url) { alert('请先写建议内容'); return; }
+    window.location.href = url; // 打开邮件 App，把建议发到作者邮箱
   });
 
   /* 导入页 */

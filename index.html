@@ -15,7 +15,7 @@
     <div class="brand-sub" id="brand-sub">漯河食品工程职业大学</div>
     <div class="brand-date" id="header-date">加载中…</div>
   </div>
-  <img class="brand-logo" src="assets/naiwa.webp" alt="奶娃">
+  <img class="brand-logo" src="assets/naiwa.webp" alt="奶娃 · 作者中心" data-goto="author" role="button" tabindex="0" title="作者中心">
   <div class="class-picker">
     <label for="class-select">班级</label>
     <select id="class-select"><option value="">请选择班级</option></select>
@@ -166,6 +166,66 @@
     <div class="card hub-card" data-goto="data">
       <h2>💾 数据备份</h2>
       <p class="muted">导出 / 导入 / 清空全部数据</p>
+    </div>
+  </section>
+
+  <!-- 作者中心 -->
+  <section id="view-author" class="view">
+    <button class="btn btn-small back-btn" data-back="today" type="button">‹ 返回今日</button>
+    <div class="card">
+      <div class="author-head">
+        <img class="author-avatar" src="assets/naiwa.webp" alt="奶娃">
+        <div>
+          <div class="author-name">李秋实</div>
+          <div class="muted">26级电子商务本科2班</div>
+          <div class="muted">漯食通是咱学校学生自做的开源校园助手，一个页面搞定课表、作业、成绩、快递、电费洗衣。</div>
+        </div>
+      </div>
+      <p class="muted">版本 v2.4 · 开源协议 MIT · <a href="https://github.com/meiyzzn1-stack/luoshitong" target="_blank" rel="noopener">GitHub 仓库</a></p>
+    </div>
+    <div class="card hub-card" data-goto="feedback">
+      <h2>💬 建议反馈</h2>
+      <p class="muted">哪里不好用、想加什么功能，写下来发给我</p>
+    </div>
+    <div class="card hub-card" data-goto="tip">
+      <h2>☕ 打赏作者</h2>
+      <p class="muted">觉得好用，请作者喝杯奶茶</p>
+    </div>
+  </section>
+
+  <!-- 建议反馈 -->
+  <section id="view-feedback" class="view">
+    <button class="btn btn-small back-btn" data-back="author" type="button">‹ 返回作者中心</button>
+    <div class="card">
+      <h2>💬 建议反馈</h2>
+      <p class="muted">哪里不好用、想加什么功能，写下来发给我。点发送会打开你的邮件 App，把建议发到作者邮箱。</p>
+      <label>建议内容
+        <textarea id="feedback-content" placeholder="例如：洗衣页能不能显示饮水机状态？" required></textarea>
+      </label>
+      <label>称呼 / 班级（可选）
+        <input id="feedback-name" type="text" placeholder="例如：电商2班 小李">
+      </label>
+      <button class="btn btn-primary" id="feedback-send" type="button">发送反馈</button>
+      <p class="hint">打不开邮件 App？直接 <a href="mailto:meiyzzn1@gmail.com?subject=%E6%BC%AF%E9%A3%9F%E9%80%9A%E5%BB%BA%E8%AE%AE%E5%8F%8D%E9%A6%88">发邮件给作者</a>（meiyzzn1@gmail.com）。</p>
+    </div>
+  </section>
+
+  <!-- 打赏作者 -->
+  <section id="view-tip" class="view">
+    <button class="btn btn-small back-btn" data-back="author" type="button">‹ 返回作者中心</button>
+    <div class="card">
+      <h2>☕ 打赏作者</h2>
+      <p class="muted">觉得好用，请作者喝杯奶茶。长按图片保存，到微信/支付宝里扫一扫。</p>
+      <div class="tip-grid">
+        <figure>
+          <img src="assets/tip-wechat.png" alt="微信支付收款码">
+          <figcaption>微信支付</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/tip-alipay.png" alt="支付宝收款码">
+          <figcaption>支付宝</figcaption>
+        </figure>
+      </div>
     </div>
   </section>
 

@@ -256,3 +256,20 @@ pre.ocr-raw { white-space: pre-wrap; word-break: break-word; font-size: 12px; ba
 #laundry-fallback input { margin-top: 0; }
 
 details summary { font-size: 13px; color: var(--muted); cursor: pointer; }
+
+/* v2.4 作者中心 / 建议反馈 / 打赏（顶栏原有规则不动，只给奶娃加手型光标） */
+.brand-logo[data-goto] { cursor: pointer; }
+.author-head { display: flex; gap: 12px; align-items: center; }
+.author-avatar { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; flex-shrink: 0; border: 1px solid var(--line); }
+.author-name { font-size: 18px; font-weight: 800; }
+textarea {
+  display: block; width: 100%; margin-top: 4px; padding: 10px 12px;
+  font-size: 15px; border: 1px solid #e5d5c0; border-radius: 10px;
+  background: #fff; color: var(--text); font-family: inherit;
+  min-height: 110px; resize: vertical;
+}
+.tip-grid { display: flex; gap: 12px; }
+.tip-grid figure { flex: 1; margin: 0; text-align: center; }
+.tip-grid img { width: 100%; max-width: 260px; border-radius: 10px; border: 1px solid var(--line); }
+.tip-grid figcaption { font-weight: 700; margin-top: 6px; font-size: 14px; }
+@media (max-width: 480px) { .tip-grid { flex-direction: column; } }
