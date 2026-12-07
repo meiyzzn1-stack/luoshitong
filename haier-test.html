@@ -4,23 +4,52 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>海乐接口测试 · 漯食通诊断页</title>
-<style>body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;max-width:720px;margin:0 auto;padding:20px 16px;color:#3b2a1e;background:#fff6e9}h1{font-size:20px}button{font-size:17px;padding:12px 22px;border:0;border-radius:12px;background:#e86a17;color:#fff}pre{white-space:pre-wrap;word-break:break-all;background:#fff;border:1px solid #ead9c2;border-radius:12px;padding:12px;font-size:13px;margin-top:16px}.hint{font-size:14px;color:#6b4f3a}</style>
+<style>body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;max-width:720px;margin:0 auto;padding:20px 16px;color:#3b2a1e;background:#fff6e9}h1{font-size:20px}button{font-size:16px;padding:10px 18px;border:0;border-radius:12px;background:#e86a17;color:#fff}button.small{font-size:13px;padding:6px 10px}.hint{font-size:14px;color:#6b4f3a}.row{display:flex;justify-content:space-between;align-items:center;background:#fff;border:1px solid #ead9c2;border-radius:12px;padding:10px 12px;margin-top:8px}.row.hl{background:#ffe8d6;border-color:#e86a17}.row .nm{font-weight:700}.row .meta{font-size:13px;color:#6b4f3a}.dev{background:#fff;border:1px solid #ead9c2;border-radius:12px;padding:10px 12px;margin-top:8px;font-size:14px}.dev .ok{color:#1a7f37}.dev .busy{color:#b25e09}.dev .bad{color:#c0392b}pre{white-space:pre-wrap;word-break:break-all;background:#fff;border:1px solid #ead9c2;border-radius:12px;padding:12px;font-size:12px;margin-top:16px}details{margin-top:16px;font-size:13px}</style>
 </head>
 <body>
 <h1>海乐接口测试（临时诊断页）</h1>
-<p class="hint">点下面按钮，用你手机直接调海乐洗衣接口，看看通不通。查到点位列表后截屏发我，我按名字找 20 号楼。</p>
+<p class="hint">点下面按钮，用你手机直接调海乐洗衣接口。20 号楼会高亮显示，点它旁边的「查设备」就能看到每台洗衣机的状态。</p>
 <button id="btn">查询附近洗衣房</button>
-<pre id="out">等待操作…</pre>
+<div id="list"></div>
+<div id="devs"></div>
+<details><summary>原始数据（调试用）</summary><pre id="out">等待操作…</pre></details>
 <script>
+const CAT = {'00':'洗衣机','01':'洗鞋机','02':'烘干机'};
+const api = (path, body) => fetch('https://yshz-user.haier-ioc.com/' + path, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)}).then(r => r.text()).then(t => JSON.parse(t));
 document.getElementById('btn').onclick = async () => {
-  const out = document.getElementById('out');
-  out.textContent = '查询中…';
+  const out = document.getElementById('out'), list = document.getElementById('list'), devs = document.getElementById('devs');
+  out.textContent = '查询中…'; list.innerHTML = ''; devs.innerHTML = '';
   try {
-    const r = await fetch('https://yshz-user.haier-ioc.com/position/nearPosition', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({lng:113.98402, lat:33.63332, page:1, pageSize:100})});
-    const t = await r.text();
-    out.textContent = 'HTTP ' + r.status + '\n' + t.slice(0, 4000);
+    const j = await api('position/nearPosition', {lng:113.98402, lat:33.63332, page:1, pageSize:100});
+    out.textContent = JSON.stringify(j).slice(0, 4000);
+    if (j.code !== 0) { list.innerHTML = '<p>接口返回 code ' + j.code + '：' + (j.message || '') + '</p>'; return; }
+    const items = j.data.items || [];
+    list.innerHTML = '<p>共 ' + j.data.total + ' 个点位</p>' + items.map(p => {
+      const hl = p.name.includes('20号楼') ? ' hl' : '';
+      const cats = (p.categoryCodeList || []).map(c => CAT[c] || c).join('、');
+      return '<div class="row' + hl + '"><div><div class="nm">' + p.name + '</div><div class="meta">id ' + p.id + ' · 空闲 ' + (p.idleCount ?? '?') + ' 台 · ' + cats + '</div></div><button class="small" data-pid="' + p.id + '" data-name="' + p.name + '">查设备</button></div>';
+    }).join('');
+    list.querySelectorAll('button').forEach(b => b.onclick = () => showDevices(b.dataset.pid, b.dataset.name));
   } catch(e) { out.textContent = '请求失败：' + e.message; }
 };
+async function showDevices(pid, name) {
+  const devs = document.getElementById('devs');
+  devs.innerHTML = '<p>正在查 ' + name + ' 的设备…</p>';
+  try {
+    const j = await api('position/deviceDetailPage', {positionId: Number(pid), page:1, pageSize:100});
+    if (j.code !== 0) { devs.innerHTML = '<p>查设备失败，code ' + j.code + '</p>'; return; }
+    const items = (j.data && j.data.items) || [];
+    const st = d => {
+      if (d.state === 1) return '<span class="ok">空闲</span>';
+      if (d.state === 3) return '<span class="bad">故障</span>';
+      if (d.state === 2) return d.enableReserve && d.reserveState === 1 ? '<span class="busy">运行中 · 可预约</span>' : (d.enableReserve ? '<span class="busy">运行中 · 已被约</span>' : '<span class="busy">运行中</span>');
+      return '未知(' + d.state + ')';
+    };
+    devs.innerHTML = '<h2 style="font-size:17px">' + name + ' · 共 ' + items.length + ' 台</h2>' + items.map(d => '<div class="dev"><b>' + (d.name || ('设备 ' + d.deviceId)) + '</b>　' + st(d) + (d.finishTime ? '　预计 ' + d.finishTime + ' 完成' : '') + '</div>').join('');
+    const other = items.filter(d => /饮水|淋浴|吹风|洗鞋|烘干/.test(d.name || ''));
+    if (other.length) devs.innerHTML += '<p class="hint">其中非洗衣机设备：' + other.map(d => d.name).join('、') + '</p>';
+  } catch(e) { devs.innerHTML = '<p>请求失败：' + e.message + '</p>'; }
+}
 </script>
 </body>
 </html>
