@@ -187,14 +187,12 @@ function renderSchedule() {
   TT.periods.forEach(function (p) {
     html += '<div class="grid-slot"><b>第' + p.periods[0] + '–' + p.periods[1] + '节</b>' + p.start + '<br>' + p.end + '</div>';
     for (var wd = 1; wd <= 7; wd++) {
-      var list = coursesAt(wd, p.slot);
+      var list = coursesAt(wd, p.slot).filter(function (c) { return isActive(c, week); });
       if (!list.length) { html += '<div class="grid-cell empty-cell"></div>'; continue; }
       var cell = list.map(function (c) {
-        var active = isActive(c, week);
-        var tag = active ? '' : '<span class="ctag">' + (c.weeksLabel.indexOf('单') !== -1 ? '单周' : c.weeksLabel.indexOf('双') !== -1 ? '双周' : '本周停课') + '</span>';
-        return '<div class="' + (active ? '' : 'dim') + '" data-course="' + c.id + '">' +
+        return '<div data-course="' + c.id + '">' +
           '<div class="cname">' + esc(c.name) + '</div>' +
-          '<div class="cmeta">' + esc(c.roomShort || c.room || '') + (c.teacher ? ' · ' + esc(c.teacher) : '') + '</div>' + tag + '</div>';
+          '<div class="cmeta">' + esc(c.roomShort || c.room || '') + (c.teacher ? ' · ' + esc(c.teacher) : '') + '</div></div>';
       }).join('');
       html += '<div class="grid-cell">' + cell + '</div>';
     }
