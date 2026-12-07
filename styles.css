@@ -223,3 +223,24 @@ input, select {
 .modal h3 { margin-bottom: 6px; }
 .modal .big-code { font-size: 44px; font-weight: 800; letter-spacing: 6px; color: var(--accent-dark); margin: 14px 0 4px; word-break: break-all; }
 .modal .btn { margin-top: 12px; }
+
+/* 顶栏班级选择 */
+.app-header { flex-wrap: wrap; }
+.class-picker { flex-basis: 100%; display: flex; align-items: center; gap: 8px; font-size: 13px; color: #6b4f3a; }
+.class-picker label { margin-bottom: 0; }
+.class-picker select { flex: 1; margin-top: 0; padding: 8px 10px; }
+
+/* 导入页 */
+.subtabs { display: flex; gap: 8px; margin-top: 12px; }
+.subtab { flex: 1; padding: 9px 4px; border-radius: 10px; border: 1px solid #e5d5c0; background: #fff; font-size: 13px; cursor: pointer; color: var(--text); }
+.subtab.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+.import-panel[hidden] { display: none; }
+.status-line { font-size: 13px; color: var(--accent-dark); margin: 8px 0; min-height: 18px; }
+.status-line.err { color: var(--danger); }
+.img-preview { max-width: 100%; border-radius: 10px; border: 1px solid var(--line); margin-top: 8px; }
+.review-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+.review-grid label { margin-bottom: 8px; }
+.review-grid label.full { grid-column: 1 / -1; }
+.review-warn { color: var(--danger); }
+pre.ocr-raw { white-space: pre-wrap; word-break: break-word; font-size: 12px; background: #fffaf5; border: 1px solid var(--line); border-radius: 8px; padding: 8px; max-height: 180px; overflow: auto; }
+details summary { font-size: 13px; color: var(--muted); cursor: pointer; }

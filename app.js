@@ -1,11 +1,16 @@
-/* 漯食通 v1 · 纯前端，无后端，数据只存 localStorage */
+/* 漯食通 v2 · 纯前端，无后端，数据只存 localStorage；多班级 + 图片/手动/Excel 三种课表导入 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
-var TT = null;          // 课表数据 (data/timetable.json)
+var LS_CLASS_KEY = 'luoshitong_class';
+var LS_LOCAL_CLASSES_KEY = 'luoshitong_local_classes';
+var TT = null;          // 当前选中班级的课表数据
 var DB = null;
 var viewWeek = null;    // 课表当前查看的周次
 var currentWeek = null;
+var CLASSES = [];       // 仓库里的班级 (data/classes.json)
+var LOCAL_CLASSES = []; // 本地导入的班级 [{id, name, data}]
+var currentClassId = null;
 
 var $ = function (s) { return document.querySelector(s); };
 var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
@@ -66,6 +71,19 @@ function saveDB() {
 
 /* ---------- 周次 ---------- */
 var WEEK1 = new Date(2026, 8, 7); // 2026-09-07 第 1 周
+// 本校固定节次时间（导入新班级时默认沿用）
+var DEFAULT_PERIODS = [
+  { slot: 1, periods: [1, 2], label: '第一、二节', start: '08:20', end: '09:50' },
+  { slot: 2, periods: [3, 4], label: '第三、四节', start: '10:10', end: '11:40' },
+  { slot: 3, periods: [5, 6], label: '第五、六节', start: '14:40', end: '16:10' },
+  { slot: 4, periods: [7, 8], label: '第七、八节', start: '16:20', end: '17:50' },
+  { slot: 5, periods: [9, 10], label: '第九、十节', start: '18:40', end: '20:10' }
+];
+function periodOf(slot) {
+  var found = null;
+  DEFAULT_PERIODS.forEach(function (p) { if (p.slot === slot) found = p; });
+  return found || DEFAULT_PERIODS[0];
+}
 function weekOf(date) {
   var d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
   return Math.floor((d - WEEK1) / 86400000 / 7) + 1;
@@ -84,6 +102,68 @@ function courseNames() {
   var seen = {}, out = [];
   TT.courses.forEach(function (c) { if (!seen[c.name]) { seen[c.name] = 1; out.push(c.name); } });
   return out;
+}
+
+/* ---------- 多班级 ---------- */
+function loadLocalClasses() {
+  LOCAL_CLASSES = [];
+  try {
+    var raw = localStorage.getItem(LS_LOCAL_CLASSES_KEY);
+    if (raw) { var arr = JSON.parse(raw); if (Array.isArray(arr)) LOCAL_CLASSES = arr; }
+  } catch (e) { /* 损坏则清空 */ }
+}
+function saveLocalClasses() {
+  try { localStorage.setItem(LS_LOCAL_CLASSES_KEY, JSON.stringify(LOCAL_CLASSES)); }
+  catch (e) { alert('本地存储已满，保存失败'); }
+}
+function findClass(id) {
+  var found = null;
+  CLASSES.forEach(function (c) { if (c.id === id) found = { kind: 'repo', entry: c }; });
+  LOCAL_CLASSES.forEach(function (c) { if (c.id === id) found = { kind: 'local', entry: c }; });
+  return found;
+}
+function renderClassSelect() {
+  var sel = $('#class-select');
+  if (!sel) return;
+  var html = '';
+  CLASSES.forEach(function (c) { html += '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>'; });
+  LOCAL_CLASSES.forEach(function (c) { html += '<option value="' + esc(c.id) + '">' + esc(c.name) + '（本地）</option>'; });
+  sel.innerHTML = html;
+  sel.value = currentClassId || (CLASSES[0] ? CLASSES[0].id : '');
+}
+function updateHeaderDate() {
+  var now = new Date();
+  currentWeek = weekOf(now);
+  var wdNames = ['日', '一', '二', '三', '四', '五', '六'];
+  $('#header-date').textContent = fmtDate(now) + ' 星期' + wdNames[now.getDay()] + ' · 第 ' + currentWeek + ' 周';
+}
+function afterClassLoaded() {
+  if (TT.meta && TT.meta.week1Start) {
+    var p = String(TT.meta.week1Start).split('-');
+    if (p.length === 3) WEEK1 = new Date(+p[0], +p[1] - 1, +p[2]);
+  }
+  updateHeaderDate();
+  viewWeek = currentWeek;
+  var sub = $('#brand-sub');
+  if (sub && TT.meta) sub.textContent = (TT.meta.school || '漯河食品工程职业大学') + ' · ' + (TT.meta.className || '');
+  var sel = $('#class-select');
+  if (sel) sel.value = currentClassId;
+  fillCourseSelects();
+  renderAll();
+}
+function loadClass(id) {
+  var found = findClass(id);
+  if (!found) return Promise.reject(new Error('class not found: ' + id));
+  currentClassId = id;
+  try { localStorage.setItem(LS_CLASS_KEY, id); } catch (e) { /* 忽略 */ }
+  if (found.kind === 'local') {
+    TT = found.entry.data;
+    afterClassLoaded();
+    return Promise.resolve();
+  }
+  return fetch('data/' + found.entry.file)
+    .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+    .then(function (data) { TT = data; afterClassLoaded(); });
 }
 
 /* ---------- 弹窗 ---------- */
@@ -407,6 +487,7 @@ function switchView(name) {
   $$('#tabbar button').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-view') === name); });
   if (name === 'today') renderToday();
   if (name === 'schedule') renderSchedule();
+  if (name === 'import') renderImport();
   if (name === 'life') { renderPower(); renderWash(); }
   window.scrollTo(0, 0);
 }
@@ -486,23 +567,643 @@ function bindEvents() {
     DB = defaultDB();
     saveDB(); renderAll();
   });
+
+  /* 顶栏班级切换 */
+  var classSel = $('#class-select');
+  if (classSel) classSel.addEventListener('change', function () { loadClass(classSel.value); });
+
+  /* 导入页 */
+  $$('#import-subtabs .subtab').forEach(function (b) {
+    b.addEventListener('click', function () { switchImportTab(b.getAttribute('data-import-tab')); });
+  });
+  $('#manual-form').addEventListener('submit', function (e) { e.preventDefault(); addManualCourse(); });
+  $('#import-image-file').addEventListener('change', function (e) {
+    var f = e.target.files[0];
+    if (f) handleImageFile(f);
+    e.target.value = '';
+  });
+  $('#import-excel-file').addEventListener('change', function (e) {
+    var f = e.target.files[0];
+    if (f) handleExcelFile(f);
+    e.target.value = '';
+  });
+  $('#review-list').addEventListener('change', function (e) {
+    var input = e.target;
+    var item = input.closest ? input.closest('[data-key]') : null;
+    if (!item) return;
+    var row = findImportRow(item.getAttribute('data-key'));
+    if (!row) return;
+    var f = input.getAttribute('data-f');
+    if (f === 'weekday' || f === 'slot') row[f] = +input.value;
+    else if (f === 'weeksText') {
+      row.weeksText = input.value;
+      var parsed = parseWeeksText(input.value);
+      row.weeks = parsed.weeks;
+      row.weeksLabel = parsed.label || input.value;
+      renderReviewList();
+    } else if (f) row[f] = input.value;
+  });
+  $('#review-list').addEventListener('click', function (e) {
+    var btn = e.target.closest ? e.target.closest('[data-review-del]') : null;
+    if (!btn) return;
+    var key = btn.getAttribute('data-review-del');
+    importRows = importRows.filter(function (r) { return r.key !== key; });
+    renderReviewList();
+  });
+  $('#review-add-empty').addEventListener('click', function () {
+    importRows.push(makeImportRow({ name: '', teacher: '', room: '', weekday: 1, slot: 1, weeksText: '' }));
+    renderReviewList();
+  });
+  $('#review-clear').addEventListener('click', function () {
+    if (!importRows.length) return;
+    if (!confirm('确定清空核对列表吗？')) return;
+    importRows = [];
+    renderReviewList();
+  });
+  $('#import-save').addEventListener('click', saveImportedClass);
+  $('#import-export').addEventListener('click', exportImportedJSON);
+  $('#local-class-list').addEventListener('click', function (e) {
+    var viewBtn = e.target.closest ? e.target.closest('[data-local-view]') : null;
+    if (viewBtn) { loadClass(viewBtn.getAttribute('data-local-view')); return; }
+    var delBtn = e.target.closest ? e.target.closest('[data-local-del]') : null;
+    if (delBtn) deleteLocalClass(delBtn.getAttribute('data-local-del'));
+  });
+}
+
+/* ---------- 导入课表 ---------- */
+var importRows = [];        // 核对列表：{key, name, teacher, room, weekday, slot, weeksText, weeks, weeksLabel}
+var importImageDataUrl = null;
+var CDN_XLSX = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+var CDN_TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+
+var scriptCache = {};
+function loadScript(src) {
+  if (scriptCache[src]) return scriptCache[src];
+  scriptCache[src] = new Promise(function (resolve, reject) {
+    var s = document.createElement('script');
+    s.src = src;
+    s.onload = function () { resolve(); };
+    s.onerror = function () { reject(new Error('加载失败：' + src)); };
+    document.head.appendChild(s);
+  });
+  return scriptCache[src];
+}
+
+/* 周次文本解析：'5-19' '5-19周' '5-19单周' '5-19周（单周）' '18-19周（单周）' '19' '每周' '5,7,9' */
+function weeksRange(a, b) {
+  var out = [];
+  for (var w = a; w <= b; w++) out.push(w);
+  return out;
+}
+function parseWeeksText(text) {
+  var raw = String(text == null ? '' : text).replace(/\s+/g, '');
+  if (!raw) return { weeks: [], label: '' };
+  if (/每周/.test(raw)) return { weeks: weeksRange(5, 19), label: '每周' }; // 本校 1–4 周军训无课，有效学期为 5–19 周
+  var oddOnly = /单周/.test(raw);
+  var evenOnly = /双周/.test(raw);
+  var m = raw.match(/(\d+)\s*[-~～]\s*(\d+)/);
+  if (m) {
+    var a = Math.min(+m[1], +m[2]), b = Math.max(+m[1], +m[2]);
+    var weeks = weeksRange(a, b);
+    if (oddOnly) weeks = weeks.filter(function (w) { return w % 2 === 1; });
+    if (evenOnly) weeks = weeks.filter(function (w) { return w % 2 === 0; });
+    return { weeks: weeks, label: a + '-' + b + '周' + (oddOnly ? '（单周）' : evenOnly ? '（双周）' : '') };
+  }
+  var parts = raw.split(/[，,、]/);
+  if (parts.length > 1) {
+    var list = [];
+    parts.forEach(function (part) {
+      var n = part.match(/(\d+)/);
+      if (n) list.push(+n[1]);
+    });
+    list = list.filter(function (w, i) { return list.indexOf(w) === i; }).sort(function (a, b) { return a - b; });
+    return { weeks: list, label: raw };
+  }
+  var single = raw.match(/(\d+)/);
+  if (single) return { weeks: [+single[1]], label: single[1] + '周' };
+  return { weeks: [], label: raw };
+}
+
+function roomShortOf(room) {
+  var r = String(room || '').trim();
+  if (!r) return '';
+  var m = r.match(/^[A-Z]\d+-\d+/);
+  if (m) return m[0];
+  m = r.match(/^[A-Z]\d+/);
+  if (m) return m[0];
+  return r.slice(0, 6);
+}
+function makeImportRow(partial) {
+  var parsed = parseWeeksText(partial.weeksText || partial.weeksLabel || '');
+  return {
+    key: uid(),
+    name: String(partial.name || '').trim(),
+    teacher: String(partial.teacher || '').trim(),
+    room: String(partial.room || '').trim(),
+    weekday: +partial.weekday || 1,
+    slot: +partial.slot || 1,
+    weeksText: String(partial.weeksText || partial.weeksLabel || '').trim(),
+    weeks: parsed.weeks,
+    weeksLabel: parsed.label || String(partial.weeksText || '').trim()
+  };
+}
+
+/* ---------- 核对列表 ---------- */
+var WD_NAMES = ['一', '二', '三', '四', '五', '六', '日'];
+function slotOptions(selected) {
+  return DEFAULT_PERIODS.map(function (p) {
+    return '<option value="' + p.slot + '"' + (p.slot === selected ? ' selected' : '') + '>' +
+      p.label + ' ' + p.start + '–' + p.end + '</option>';
+  }).join('');
+}
+function weekdayOptions(selected) {
+  return WD_NAMES.map(function (n, i) {
+    return '<option value="' + (i + 1) + '"' + ((i + 1) === selected ? ' selected' : '') + '>星期' + n + '</option>';
+  }).join('');
+}
+function renderReviewList() {
+  var list = $('#review-list');
+  $('#review-count').textContent = importRows.length + ' 门';
+  if (!importRows.length) {
+    list.innerHTML = '<div class="empty">列表是空的。用上面三种方式加课，进来后在这里核对。</div>';
+    return;
+  }
+  list.innerHTML = importRows.map(function (row) {
+    var warn = (!row.weeks || !row.weeks.length)
+      ? '<div class="hint review-warn">⚠️ 周次解析失败，请改成如 5-19、5-19单周、19 的格式</div>' : '';
+    return '<div class="item" data-key="' + row.key + '">' +
+      '<div class="review-grid">' +
+      '<label class="full">课程名<input type="text" data-f="name" value="' + esc(row.name) + '"></label>' +
+      '<label>教师<input type="text" data-f="teacher" value="' + esc(row.teacher) + '"></label>' +
+      '<label>教室<input type="text" data-f="room" value="' + esc(row.room) + '"></label>' +
+      '<label>星期<select data-f="weekday">' + weekdayOptions(row.weekday) + '</select></label>' +
+      '<label>时段<select data-f="slot">' + slotOptions(row.slot) + '</select></label>' +
+      '<label>周次<input type="text" data-f="weeksText" value="' + esc(row.weeksText) + '" placeholder="如 5-19、5-19单周、19"></label>' +
+      '</div>' + warn +
+      '<div class="item-actions"><button class="btn btn-danger" type="button" data-review-del="' + row.key + '">删除这门</button></div></div>';
+  }).join('');
+}
+function findImportRow(key) {
+  var found = null;
+  importRows.forEach(function (r) { if (r.key === key) found = r; });
+  return found;
+}
+function renderUnparsed(list) {
+  var box = $('#import-unparsed');
+  if (!box) return;
+  if (!list || !list.length) { box.innerHTML = ''; return; }
+  box.innerHTML = '<h3 style="margin-top:12px">没认出来的行（' + list.length + '）</h3>' +
+    list.map(function (u) {
+      return '<p class="muted">第 ' + u.row + ' 行：' + esc(u.text) + '</p>';
+    }).join('') +
+    '<p class="hint">上面这些请对照原图，用「手动输入」或在核对列表里「加一行空白」补上。</p>';
+}
+
+/* ---------- 手动输入 ---------- */
+function addManualCourse() {
+  var name = $('#m-name').value.trim();
+  var weeksText = $('#m-weeks').value.trim();
+  if (!name) { alert('请先填课程名'); return; }
+  var parsed = parseWeeksText(weeksText);
+  if (!weeksText || !parsed.weeks.length) { alert('周次填得不对，格式如 5-19、5-19单周、19、每周'); return; }
+  importRows.push(makeImportRow({
+    name: name,
+    teacher: $('#m-teacher').value,
+    room: $('#m-room').value,
+    weekday: $('#m-weekday').value,
+    slot: $('#m-slot').value,
+    weeksText: weeksText
+  }));
+  $('#m-weekday').value = '1';
+  $('#m-slot').value = '1';
+  $('#m-weeks').value = '';
+  renderReviewList();
+  var card = $('#review-list');
+  if (card && card.scrollIntoView) card.scrollIntoView();
+}
+
+/* ---------- Excel 导入 ---------- */
+function parseOverviewRow(cells) {
+  // cells: [课程名, 教师, 星期+时段, 周次, 教室]
+  var name = String(cells[0] == null ? '' : cells[0]).trim();
+  if (!name || /课程|课表|星期/.test(name)) return null;
+  var timeText = String(cells[2] == null ? '' : cells[2]).replace(/\s+/g, '');
+  var wm = timeText.match(/星期([一二三四五六日天])/);
+  if (!wm) return null;
+  var weekday = '一二三四五六'.indexOf(wm[1]) + 1;
+  if (wm[1] === '日' || wm[1] === '天') weekday = 7;
+  var slot = 0;
+  if (/上午[一1]/.test(timeText)) slot = 1;
+  else if (/上午[二2]/.test(timeText)) slot = 2;
+  else if (/下午[三3]/.test(timeText)) slot = 3;
+  else if (/下午[四4]/.test(timeText)) slot = 4;
+  else if (/晚上[五5]/.test(timeText)) slot = 5;
+  if (!slot) return null;
+  var weeksText = String(cells[3] == null ? '' : cells[3]).trim();
+  var parsed = parseWeeksText(weeksText);
+  if (!parsed.weeks.length) return null;
+  var teacher = String(cells[1] == null ? '' : cells[1]).trim();
+  if (teacher === '—' || teacher === '-') teacher = '';
+  var room = String(cells[4] == null ? '' : cells[4]).trim();
+  if (room === '—' || room === '-') room = '';
+  return makeImportRow({
+    name: name,
+    teacher: teacher,
+    room: room,
+    weekday: weekday,
+    slot: slot,
+    weeksText: weeksText
+  });
+}
+function parseOverviewRows(rows) {
+  var courses = [], unparsed = [];
+  rows.forEach(function (cells, i) {
+    if (!cells || !cells.length) return;
+    var first = String(cells[0] == null ? '' : cells[0]).trim();
+    if (!first) return;
+    var row = parseOverviewRow(cells);
+    if (row) courses.push(row);
+    else if (!/课程|课表|院（系）|年级|专业|班级/.test(first)) {
+      unparsed.push({ row: i + 1, text: cells.map(function (c) { return String(c == null ? '' : c).trim(); }).filter(Boolean).join(' | ') });
+    }
+  });
+  return { courses: courses, unparsed: unparsed };
+}
+function handleExcelFile(file) {
+  var status = $('#import-excel-status');
+  status.className = 'status-line';
+  status.textContent = '正在加载解析库…';
+  loadScript(CDN_XLSX).then(function () {
+    status.textContent = '正在读取 Excel…';
+    return new Promise(function (resolve, reject) {
+      var r = new FileReader();
+      r.onload = function () { resolve(r.result); };
+      r.onerror = function () { reject(new Error('读文件失败')); };
+      r.readAsArrayBuffer(file);
+    });
+  }).then(function (buf) {
+    var wb = XLSX.read(buf, { type: 'array' });
+    var ws = wb.Sheets['课程总览'] || wb.Sheets[wb.SheetNames[0]];
+    if (!ws) throw new Error('找不到工作表');
+    var rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+    var res = parseOverviewRows(rows);
+    res.courses.forEach(function (c) { importRows.push(c); });
+    renderReviewList();
+    renderUnparsed(res.unparsed);
+    status.textContent = '识别出 ' + res.courses.length + ' 门课' +
+      (res.unparsed.length ? '，' + res.unparsed.length + ' 行没认出来（见下方），请手动补' : '，请在下面逐项核对');
+  }).catch(function (e) {
+    status.className = 'status-line err';
+    status.textContent = 'Excel 解析失败：' + (e && e.message ? e.message : '未知错误') + '。请检查是不是学校发的课表 Excel，或改用手动输入。';
+  });
+}
+
+/* ---------- 图片导入 ---------- */
+function handleImageFile(file) {
+  var status = $('#import-image-status');
+  var preview = $('#import-image-preview');
+  var rawBox = $('#import-ocr-raw');
+  var rawText = $('#import-ocr-text');
+  status.className = 'status-line';
+  status.textContent = '正在加载识别库…';
+  rawBox.hidden = true;
+  rawText.textContent = '';
+  var reader = new FileReader();
+  reader.onload = function () {
+    importImageDataUrl = reader.result;
+    preview.innerHTML = '<img class="img-preview" src="' + importImageDataUrl + '" alt="课表图片">';
+    loadScript(CDN_TESS).then(function () {
+      status.textContent = '正在识别图片（第一次要下载中文语言包，请连 Wi-Fi）…';
+      return Tesseract.recognize(importImageDataUrl, 'chi_sim+eng', {
+        logger: function (m) {
+          if (m.status === 'recognizing text') status.textContent = '正在识别… ' + Math.round((m.progress || 0) * 100) + '%';
+          else if (m.status) status.textContent = '正在加载识别库… ' + m.status;
+        }
+      });
+    }).then(function (res) {
+      var data = res.data || {};
+      rawText.textContent = data.text || '';
+      rawBox.hidden = false;
+      var parsed = parseOcrResult(data);
+      parsed.courses.forEach(function (c) { importRows.push(c); });
+      renderReviewList();
+      renderUnparsed(parsed.unparsed);
+      if (!parsed.courses.length) {
+        status.className = 'status-line err';
+        status.textContent = '没从图片里认出课程。图片可能太糊、太暗或不是课程总览表。请对着上面这张图，用「手动输入」一门一门填。';
+      } else {
+        status.textContent = '识别出 ' + parsed.courses.length + ' 门课（识别一定会错，请在下面逐项核对）' +
+          (parsed.unparsed.length ? '，' + parsed.unparsed.length + ' 处没认出来' : '');
+      }
+    }).catch(function (e) {
+      status.className = 'status-line err';
+      status.textContent = '识别失败：' + (e && e.message ? e.message : '未知错误') + '。可能是网络问题（语言包没下载下来）或图片太大。请重试，或对着图片用「手动输入」。';
+    });
+  };
+  reader.onerror = function () {
+    status.className = 'status-line err';
+    status.textContent = '读图片失败，请换一张图再试。';
+  };
+  reader.readAsDataURL(file);
+}
+
+/* OCR 结果解析：尽力而为，一定会错，靠核对列表兜底。
+   思路：用词级坐标框定位「星期一..日」表头定列、左侧「一..五」定行，
+   再把词按格子归组；每格按「课程名 / 教师 [周次][时段] / 教室」的格式拆。 */
+function parseOcrResult(data) {
+  var words = (data.words || []).filter(function (w) { return w.text && String(w.text).trim(); });
+  var courses = [], unparsed = [];
+  if (!words.length) return { courses: courses, unparsed: unparsed };
+  var cols = detectOcrColumns(words);
+  var rows = detectOcrRows(words, cols);
+  if (cols.length === 7 && rows.length >= 2) {
+    var cells = groupOcrWords(words, cols, rows);
+    Object.keys(cells).forEach(function (key) {
+      var parts = key.split('-');
+      var parsed = parseOcrCell(cells[key], +parts[0], +parts[1]);
+      if (parsed) {
+        var dup = false;
+        courses.forEach(function (c) { if (c.name === parsed.name && c.weekday === parsed.weekday && c.slot === parsed.slot) dup = true; });
+        if (!dup) courses.push(parsed);
+      } else if (cells[key].replace(/\s+/g, '').length > 1) {
+        unparsed.push({ row: 0, text: cells[key].replace(/\n/g, ' / ') });
+      }
+    });
+  }
+  return { courses: courses, unparsed: unparsed };
+}
+function detectOcrColumns(words) {
+  var map = {};
+  words.forEach(function (w) {
+    var m = String(w.text).match(/^星期([一二三四五六日])$/);
+    if (m && !map[m[1]]) map[m[1]] = w;
+  });
+  var order = ['一', '二', '三', '四', '五', '六', '日'];
+  var cols = [];
+  order.forEach(function (n, i) {
+    if (map[n]) {
+      var b = map[n].bbox || { x0: 0, x1: 0, y0: 0, y1: 0 };
+      cols.push({ weekday: i + 1, x0: b.x0, x1: b.x1, cx: (b.x0 + b.x1) / 2, cy: (b.y0 + b.y1) / 2 });
+    }
+  });
+  return cols.length === 7 ? cols : [];
+}
+function detectOcrRows(words, cols) {
+  if (!cols.length) return [];
+  var firstX = cols[0].x0;
+  var found = {};
+  words.forEach(function (w) {
+    var t = String(w.text).trim();
+    var b = w.bbox || { x0: 0, x1: 0, y0: 0, y1: 0 };
+    if (b.x1 > firstX) return; // 只看最左列
+    var m = t.match(/^([一二三四五])$/);
+    if (m && found[m[1]] == null) found[m[1]] = (b.y0 + b.y1) / 2;
+    var m2 = t.match(/^第([一二三四五])/);
+    if (m2 && found[m2[1]] == null) found[m2[1]] = (b.y0 + b.y1) / 2;
+  });
+  var order = ['一', '二', '三', '四', '五'];
+  var rows = [];
+  order.forEach(function (n, i) {
+    if (found[n] != null) rows.push({ slot: i + 1, cy: found[n] });
+  });
+  return rows.length >= 2 ? rows : [];
+}
+function groupOcrWords(words, cols, rows) {
+  var headerCy = Math.min.apply(null, cols.map(function (c) { return c.cy; }));
+  var colGap = cols.length > 1 ? (cols[1].cx - cols[0].cx) : 120;
+  var rowGap = rows.length > 1 ? Math.abs(rows[1].cy - rows[0].cy) : 90;
+  var colTol = colGap * 0.6, rowTol = rowGap * 0.6;
+  var cells = {};
+  words.forEach(function (w) {
+    var t = String(w.text).trim();
+    if (!t) return;
+    var b = w.bbox || { x0: 0, x1: 0, y0: 0, y1: 0 };
+    var cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+    if (/^星期[一二三四五六日]$/.test(t)) return; // 表头
+    if (cy < headerCy - 10) return; // 表头以上的标题行
+    if (b.x1 <= cols[0].x0 && /^[一二三四五]$/.test(t)) return; // 行标
+    var col = null;
+    cols.forEach(function (c) { if (cx >= c.x0 - colTol && cx <= c.x1 + colTol) col = c; });
+    if (!col) {
+      var best = null, bestD = 1e9;
+      cols.forEach(function (c) { var d = Math.abs(cx - c.cx); if (d < bestD) { bestD = d; best = c; } });
+      if (!best || bestD > colTol) return;
+      col = best;
+    }
+    var row = null, bestD2 = 1e9;
+    rows.forEach(function (r) { var d = Math.abs(cy - r.cy); if (d < bestD2) { bestD2 = d; row = r; } });
+    if (!row || bestD2 > rowTol) return;
+    var key = col.weekday + '-' + row.slot;
+    cells[key] = cells[key] || [];
+    cells[key].push({ text: t, x: b.x0, y: b.y0, h: Math.max(b.y1 - b.y0, 1) });
+  });
+  var out = {};
+  Object.keys(cells).forEach(function (key) {
+    var ws = cells[key].sort(function (a, b) { return a.y - b.y || a.x - b.x; });
+    var lines = [];
+    ws.forEach(function (w) {
+      var line = null;
+      lines.forEach(function (l) { if (Math.abs(l.y - w.y) <= Math.max(8, w.h * 0.6)) line = l; });
+      if (!line) { line = { y: w.y, words: [] }; lines.push(line); }
+      line.words.push(w);
+    });
+    out[key] = lines.map(function (l) {
+      return l.words.sort(function (a, b) { return a.x - b.x; }).map(function (w) { return w.text; }).join(' ');
+    }).join('\n');
+  });
+  return out;
+}
+function parseOcrCell(text, weekday, slotFromRow) {
+  var lines = String(text || '').split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
+  if (!lines.length || !weekday) return null;
+  var joined = lines.join(' ');
+  var wm = joined.match(/(\d+)\s*[-~～]\s*(\d+)\s*周/);
+  var weeksLabel = '';
+  if (wm) {
+    weeksLabel = wm[0];
+    if (/单周/.test(joined)) weeksLabel += '（单周）';
+    else if (/双周/.test(joined)) weeksLabel += '（双周）';
+  } else {
+    var single = joined.match(/(\d+)\s*周/);
+    if (single) weeksLabel = single[0];
+  }
+  if (!weeksLabel) return null;
+  var slot = slotFromRow || 0;
+  var sm = joined.match(/\[?\s*(\d+)\s*[-~～]\s*(\d+)\s*节\]?/);
+  if (sm) {
+    var first = +sm[1];
+    slot = first === 1 ? 1 : first === 3 ? 2 : first === 5 ? 3 : first === 7 ? 4 : first === 9 ? 5 : slot;
+  }
+  if (!slot) return null;
+  var room = '';
+  lines.forEach(function (ln) { if (!room && /[A-Z]\d/.test(ln)) room = ln; });
+  var clean = lines.filter(function (ln) { return !/[A-Z]\d/.test(ln); }).map(function (ln) {
+    return ln.replace(/\[?[^\]]*周[^\]]*\]?/g, '').replace(/\[?[^\]]*节[^\]]*\]?/g, '').trim();
+  }).filter(Boolean);
+  var name = clean[0] || '';
+  var teacher = '';
+  if (clean.length > 1 && /^[\u4e00-\u9fa5]{2,4}$/.test(clean[1])) teacher = clean[1];
+  if (!name) return null;
+  return makeImportRow({ name: name, teacher: teacher, room: room, weekday: weekday, slot: slot, weeksText: weeksLabel });
+}
+
+/* ---------- 保存 / 导出 / 本地班级管理 ---------- */
+function slugOf(name) {
+  return String(name || '').trim().toLowerCase()
+    .replace(/[\s_]+/g, '-')
+    .replace(/[^\w\u4e00-\u9fa5-]+/g, '')
+    .replace(/-+/g, '-').replace(/^-|-$/g, '') || 'banji';
+}
+function buildLocalTimetable(className, rows) {
+  var courses = [];
+  var minWeek = 99, maxWeek = 0;
+  rows.forEach(function (row, i) {
+    var p = periodOf(row.slot);
+    row.weeks.forEach(function (w) { if (w < minWeek) minWeek = w; if (w > maxWeek) maxWeek = w; });
+    courses.push({
+      id: 'c' + (i + 1),
+      name: row.name,
+      teacher: row.teacher,
+      room: row.room,
+      roomShort: roomShortOf(row.room),
+      weekday: row.weekday,
+      slot: row.slot,
+      periods: p.periods.slice(),
+      start: p.start,
+      end: p.end,
+      weeks: row.weeks.slice().sort(function (a, b) { return a - b; }),
+      weeksLabel: row.weeksLabel
+    });
+  });
+  if (!courses.length) return null;
+  if (minWeek === 99) { minWeek = 1; maxWeek = 19; }
+  return {
+    meta: {
+      school: '漯河食品工程职业大学',
+      college: '',
+      grade: '',
+      major: '',
+      className: className,
+      semester: '2026-2027学年第一学期',
+      week1Start: '2026-09-07',
+      weeksCovered: [minWeek, maxWeek],
+      source: '本地导入（图片 / 手动 / Excel），请核对'
+    },
+    periods: DEFAULT_PERIODS.map(function (p) {
+      return { slot: p.slot, periods: p.periods.slice(), label: p.label, start: p.start, end: p.end };
+    }),
+    courses: courses
+  };
+}
+function validImportRows() {
+  return importRows.filter(function (r) { return r.name && r.weeks && r.weeks.length; });
+}
+function saveImportedClass() {
+  var className = $('#import-class-name').value.trim();
+  if (!className) { alert('请先填班级名'); return; }
+  var valid = validImportRows();
+  if (!valid.length) { alert('核对列表里没有能保存的课：每门课都要有课程名和正确的周次'); return; }
+  if (valid.length !== importRows.length) {
+    if (!confirm('有 ' + (importRows.length - valid.length) + ' 行缺少课程名或周次，保存时会跳过这些行，继续吗？')) return;
+  }
+  var data = buildLocalTimetable(className, valid);
+  var id = 'local-' + slugOf(className);
+  var existing = null;
+  LOCAL_CLASSES.forEach(function (c) { if (c.id === id) existing = c; });
+  if (existing) {
+    if (!confirm('本地已经有一个「' + className + '」，要覆盖它吗？')) return;
+    existing.data = data;
+  } else {
+    LOCAL_CLASSES.push({ id: id, name: className, data: data });
+  }
+  saveLocalClasses();
+  renderClassSelect();
+  renderLocalClassList();
+  loadClass(id).then(function () {
+    switchView('schedule');
+    alert('已保存并切换到「' + className + '」');
+  });
+}
+function exportImportedJSON() {
+  var className = $('#import-class-name').value.trim() || 'banji';
+  var valid = validImportRows();
+  if (!valid.length) { alert('核对列表是空的，没什么可导出'); return; }
+  var data = buildLocalTimetable(className, valid);
+  var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'timetable-' + slugOf(className) + '.json';
+  a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+}
+function renderLocalClassList() {
+  var list = $('#local-class-list');
+  if (!LOCAL_CLASSES.length) {
+    list.innerHTML = '<div class="empty">还没有本地导入的班级。</div>';
+    return;
+  }
+  list.innerHTML = LOCAL_CLASSES.map(function (c) {
+    var n = c.data && c.data.courses ? c.data.courses.length : 0;
+    return '<div class="item"><div class="item-top"><div class="item-title">' + esc(c.name) + '</div>' +
+      '<span class="pill">' + n + ' 门课</span></div>' +
+      '<div class="item-actions">' +
+      '<button class="btn" type="button" data-local-view="' + esc(c.id) + '">切换到这个班</button>' +
+      '<button class="btn btn-danger" type="button" data-local-del="' + esc(c.id) + '">删除</button></div></div>';
+  }).join('');
+}
+function deleteLocalClass(id) {
+  var target = null;
+  LOCAL_CLASSES.forEach(function (c) { if (c.id === id) target = c; });
+  if (!target) return;
+  if (!confirm('确定删除本地班级「' + target.name + '」吗？这台手机上的这个课表就没了。')) return;
+  LOCAL_CLASSES = LOCAL_CLASSES.filter(function (c) { return c.id !== id; });
+  saveLocalClasses();
+  renderClassSelect();
+  renderLocalClassList();
+  if (currentClassId === id) {
+    var fallback = CLASSES[0] ? CLASSES[0].id : null;
+    if (fallback) loadClass(fallback);
+  }
+}
+
+/* ---------- 导入页切换 / 渲染 ---------- */
+function switchImportTab(name) {
+  $$('#import-subtabs .subtab').forEach(function (b) {
+    b.classList.toggle('active', b.getAttribute('data-import-tab') === name);
+  });
+  ['image', 'manual', 'excel'].forEach(function (n) {
+    var panel = $('#import-tab-' + n);
+    if (panel) panel.hidden = (n !== name);
+  });
+}
+function renderImport() {
+  renderReviewList();
+  renderLocalClassList();
 }
 
 /* ---------- 启动 ---------- */
 function init() {
-  var now = new Date();
-  currentWeek = weekOf(now);
+  updateHeaderDate();
   viewWeek = currentWeek;
-  var wdNames = ['日', '一', '二', '三', '四', '五', '六'];
-  $('#header-date').textContent = fmtDate(now) + ' 星期' + wdNames[now.getDay()] + ' · 第 ' + currentWeek + ' 周';
   loadDB();
+  loadLocalClasses();
   bindEvents();
-  fetch('data/timetable.json')
+  fetch('data/classes.json')
     .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
-    .then(function (data) {
-      TT = data;
-      fillCourseSelects();
-      renderAll();
+    .then(function (data) { CLASSES = (data && data.classes) || []; })
+    .catch(function () {
+      // classes.json 读不到时退回默认班，保证老数据仍能打开
+      CLASSES = [{ id: '2026-dianshang-2', name: '2026级电子商务本科2班', file: 'timetable-2026-dianshang-2.json' }];
+    })
+    .then(function () {
+      renderClassSelect();
+      var saved = null;
+      try { saved = localStorage.getItem(LS_CLASS_KEY); } catch (e) { /* 忽略 */ }
+      var id = (saved && findClass(saved)) ? saved : (CLASSES[0] ? CLASSES[0].id : null);
+      if (!id) throw new Error('no class');
+      return loadClass(id);
+    })
+    .then(function () {
       setInterval(renderToday, 60000); // 每分钟刷新今日倒计时
     })
     .catch(function () {

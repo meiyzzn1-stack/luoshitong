@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>海乐接口测试 · 漯食通诊断页</title>
+<style>body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;max-width:720px;margin:0 auto;padding:20px 16px;color:#3b2a1e;background:#fff6e9}h1{font-size:20px}button{font-size:17px;padding:12px 22px;border:0;border-radius:12px;background:#e86a17;color:#fff}pre{white-space:pre-wrap;word-break:break-all;background:#fff;border:1px solid #ead9c2;border-radius:12px;padding:12px;font-size:13px;margin-top:16px}.hint{font-size:14px;color:#6b4f3a}</style>
+</head>
+<body>
+<h1>海乐接口测试（临时诊断页）</h1>
+<p class="hint">点下面按钮，用你手机直接调海乐洗衣接口，看看通不通。查到点位列表后截屏发我，我按名字找 20 号楼。</p>
+<button id="btn">查询附近洗衣房</button>
+<pre id="out">等待操作…</pre>
+<script>
+document.getElementById('btn').onclick = async () => {
+  const out = document.getElementById('out');
+  out.textContent = '查询中…';
+  try {
+    const r = await fetch('https://yshz-user.haier-ioc.com/position/nearPosition', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({lng:113.98402, lat:33.63332, page:1, pageSize:100})});
+    const t = await r.text();
+    out.textContent = 'HTTP ' + r.status + '\n' + t.slice(0, 4000);
+  } catch(e) { out.textContent = '请求失败：' + e.message; }
+};
+</script>
+</body>
+</html>

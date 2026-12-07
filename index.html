@@ -12,10 +12,14 @@
 <header class="app-header">
   <div class="brand-text">
     <div class="brand">漯食通</div>
-    <div class="brand-sub">漯河食品工程职业大学 · 2026级电子商务本科2班</div>
+    <div class="brand-sub" id="brand-sub">漯河食品工程职业大学 · 2026级电子商务本科2班</div>
     <div class="brand-date" id="header-date">加载中…</div>
   </div>
   <img class="brand-logo" src="assets/naiwa.webp" alt="奶娃">
+  <div class="class-picker">
+    <label for="class-select">班级</label>
+    <select id="class-select"></select>
+  </div>
 </header>
 
 <main>
@@ -120,8 +124,109 @@
     <div class="card">
       <h2>ℹ️ 关于漯食通</h2>
       <p class="muted">漯食通是漯河食品工程职业大学学生自做的开源校园助手：课表、作业、成绩、快递、电费洗衣，一个页面全搞定。无广告，不收集数据。</p>
-      <p class="muted">开源协议 MIT。欢迎校友一起改、一起加自己学校：改 <code>data/timetable.json</code> 就能换成别的班级课表。仓库地址见 README。</p>
+      <p class="muted">开源协议 MIT。欢迎校友一起改、一起加自己学校：新班级课表去「导入」页用图片、手动或 Excel 三种方式加；想进仓库的班级列表，把导出的 JSON 发给站长或直接提 PR。</p>
       <p class="muted">注意：教务系统、金雀电费、海乐洗衣均不向学生开放接口，本站不做实时同步；电费、洗衣记录均为手动记账。</p>
+    </div>
+  </section>
+
+  <!-- 导入课表 -->
+  <section id="view-import" class="view">
+    <div class="card">
+      <h2>📥 导入课表</h2>
+      <p class="muted">三种方式都能用。图片识别和 Excel 解析都会出错，识别结果一定要在下面逐项核对，改对了再保存。</p>
+      <label>班级名
+        <input id="import-class-name" type="text" placeholder="例如：2026级电子商务本科1班">
+      </label>
+      <p class="hint">本地导入的课表只存在这台手机上。想分享给全班，就点下面的「导出 JSON」，把文件发给站长加进仓库。</p>
+      <div class="subtabs" id="import-subtabs">
+        <button class="subtab active" data-import-tab="image" type="button">🖼️ 图片导入</button>
+        <button class="subtab" data-import-tab="manual" type="button">✏️ 手动输入</button>
+        <button class="subtab" data-import-tab="excel" type="button">📊 Excel导入</button>
+      </div>
+    </div>
+
+    <div class="card import-panel" id="import-tab-image">
+      <h2>图片导入</h2>
+      <p class="muted">传课表截图或照片（课程总览表最清楚）。第一次识别要下载中文语言包（约 10MB），请连 Wi-Fi；识别一定会出错，下面逐项核对。</p>
+      <input type="file" id="import-image-file" accept="image/*">
+      <div id="import-image-preview"></div>
+      <div class="status-line" id="import-image-status"></div>
+      <details id="import-ocr-raw" hidden>
+        <summary>识别到的原始文字（点开看）</summary>
+        <pre class="ocr-raw" id="import-ocr-text"></pre>
+      </details>
+      <p class="hint">识别不出来或错太多，就对着上面这张图，用「手动输入」一门一门填。</p>
+    </div>
+
+    <div class="card import-panel" id="import-tab-manual" hidden>
+      <h2>手动输入</h2>
+      <form id="manual-form">
+        <label>课程名
+          <input id="m-name" type="text" placeholder="例如：电子商务基础" required>
+        </label>
+        <div class="form-row">
+          <label>教师
+            <input id="m-teacher" type="text" placeholder="张晓丽">
+          </label>
+          <label>教室
+            <input id="m-room" type="text" placeholder="K1-505">
+          </label>
+        </div>
+        <div class="form-row">
+          <label>星期
+            <select id="m-weekday">
+              <option value="1">星期一</option>
+              <option value="2">星期二</option>
+              <option value="3">星期三</option>
+              <option value="4">星期四</option>
+              <option value="5">星期五</option>
+              <option value="6">星期六</option>
+              <option value="7">星期日</option>
+            </select>
+          </label>
+          <label>时段
+            <select id="m-slot">
+              <option value="1">第一、二节 08:20–09:50</option>
+              <option value="2">第三、四节 10:10–11:40</option>
+              <option value="3">第五、六节 14:40–16:10</option>
+              <option value="4">第七、八节 16:20–17:50</option>
+              <option value="5">第九、十节 18:40–20:10</option>
+            </select>
+          </label>
+        </div>
+        <label>周次
+          <input id="m-weeks" type="text" placeholder="如 5-19、5-19单周、19、每周" required>
+        </label>
+        <button class="btn btn-primary" type="submit">＋ 加到核对列表</button>
+      </form>
+      <p class="hint">加完一门，课程名、教师、教室会留着（同一门课换个时间再填一遍方便）；星期、时段、周次会清空。</p>
+    </div>
+
+    <div class="card import-panel" id="import-tab-excel" hidden>
+      <h2>Excel导入</h2>
+      <p class="muted">传学校发的课表 Excel，重点读「课程总览」表：A列课程名、B列教师、C列星期+时段（如“星期五 下午三”）、D列周次（如“5-19周”）、E列教室。</p>
+      <input type="file" id="import-excel-file" accept=".xlsx,.xls">
+      <div class="status-line" id="import-excel-status"></div>
+    </div>
+
+    <div class="card">
+      <h2>核对列表 <span class="pill" id="review-count">0 门</span></h2>
+      <p class="muted">每行都能改、能删。确认无误再点保存。</p>
+      <div id="review-list"></div>
+      <div class="btn-row">
+        <button class="btn" id="review-add-empty" type="button">＋ 加一行空白</button>
+        <button class="btn" id="review-clear" type="button">清空列表</button>
+      </div>
+      <div class="btn-row" style="margin-top:10px">
+        <button class="btn btn-primary" id="import-save" type="button">保存这个班的课表</button>
+        <button class="btn" id="import-export" type="button">导出 JSON</button>
+      </div>
+      <div id="import-unparsed"></div>
+    </div>
+
+    <div class="card">
+      <h2>已导入的本地班级</h2>
+      <div id="local-class-list"></div>
     </div>
   </section>
 </main>
@@ -131,6 +236,7 @@
   <button data-view="schedule">📚<span>课表</span></button>
   <button data-view="homework">📝<span>作业</span><i class="badge" id="badge-hw" hidden></i></button>
   <button data-view="grades">🎓<span>成绩</span></button>
+  <button data-view="import">📥<span>导入</span></button>
   <button data-view="life">🏠<span>生活</span></button>
 </nav>
 
