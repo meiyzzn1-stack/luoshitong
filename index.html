@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="漯食通：漯河食品工程职业大学校园助手——课表、作业、成绩、快递、电费洗衣，一站搞定。开源、无广告、数据只存在你手机里。">
+<title>漯食通 · 漯河食品工程职业大学</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="app-header">
+  <div class="brand">漯食通</div>
+  <div class="brand-sub">漯河食品工程职业大学 · 2026级电子商务本科2班</div>
+  <div class="brand-date" id="header-date">加载中…</div>
+</header>
+
+<main>
+  <!-- 今日 -->
+  <section id="view-today" class="view active">
+    <div id="today-body"></div>
+  </section>
+
+  <!-- 课表 -->
+  <section id="view-schedule" class="view">
+    <div class="week-switch">
+      <button class="btn" id="week-prev">‹ 上一周</button>
+      <div class="week-label"><strong id="week-title">第 14 周</strong><span id="week-range"></span></div>
+      <button class="btn" id="week-next">下一周 ›</button>
+    </div>
+    <div class="week-actions">
+      <button class="btn btn-small" id="week-current">回到本周</button>
+      <span class="hint">灰色课程 = 本周不上（单双周）</span>
+    </div>
+    <div class="grid-scroll">
+      <div id="schedule-grid"></div>
+    </div>
+    <p class="hint">点课程卡片看详情（教师、教室、周次）。课表以班级群通知为准。</p>
+  </section>
+
+  <!-- 作业 -->
+  <section id="view-homework" class="view">
+    <div class="card">
+      <h2>记一笔作业</h2>
+      <form id="hw-form">
+        <label>课程
+          <select id="hw-course"></select>
+        </label>
+        <label>作业内容
+          <input id="hw-title" type="text" placeholder="例如：电子商务基础 第3章习题" required>
+        </label>
+        <label>截止时间
+          <input id="hw-deadline" type="datetime-local" required>
+        </label>
+        <button class="btn btn-primary" type="submit">＋ 记下来</button>
+      </form>
+    </div>
+    <div id="hw-list"></div>
+  </section>
+
+  <!-- 成绩 -->
+  <section id="view-grades" class="view">
+    <div class="card stats" id="grade-stats"></div>
+    <div class="card">
+      <h2>录一门成绩</h2>
+      <form id="grade-form">
+        <label>课程
+          <select id="grade-course"></select>
+        </label>
+        <div class="form-row">
+          <label>分数（0–100）
+            <input id="grade-score" type="number" min="0" max="100" step="0.5" placeholder="85" required>
+          </label>
+          <label>学分
+            <input id="grade-credit" type="number" min="0" step="0.5" placeholder="3" required>
+          </label>
+        </div>
+        <button class="btn btn-primary" type="submit">＋ 记下来</button>
+      </form>
+      <p class="hint">绩点按（分数−50）/10 估算，60 分以下记 0，仅供参考，以教务系统为准。</p>
+    </div>
+    <div id="grade-list"></div>
+  </section>
+
+  <!-- 生活 -->
+  <section id="view-life" class="view">
+    <div class="card" id="power-card"></div>
+    <div class="card">
+      <h2>🧺 海乐洗衣 · 饮水 · 淋浴</h2>
+      <p class="muted">洗衣、饮水、淋浴、吹风、干洗走学校「海乐生活」微信小程序，漯食通不接它的数据，只能帮你跳转和记账。</p>
+      <p class="muted">打开方式：微信搜索「海乐生活」小程序 → 扫码用设备。</p>
+      <form id="wash-form" class="form-inline">
+        <select id="wash-type">
+          <option>洗烘</option><option>饮水</option><option>淋浴</option><option>吹风</option><option>干洗</option>
+        </select>
+        <input id="wash-date" type="date">
+        <input id="wash-note" type="text" placeholder="备注（可选）">
+        <button class="btn btn-primary" type="submit">记一笔</button>
+      </form>
+      <div id="wash-list"></div>
+    </div>
+    <div class="card">
+      <h2>📚 学习通入口</h2>
+      <p class="muted">作业、通知、签到以学习通 App 为准，漯食通的作业提醒是手动记的备忘。</p>
+      <a class="btn btn-primary" href="https://www.chaoxing.com/" target="_blank" rel="noopener">打开学习通官网 ↗</a>
+    </div>
+    <div class="card">
+      <h2>💾 数据管理</h2>
+      <p class="muted">所有数据只存在这台手机的浏览器里，不上传服务器。换手机前先导出备份。</p>
+      <div class="btn-row">
+        <button class="btn" id="btn-export">导出备份（JSON）</button>
+        <button class="btn" id="btn-import">导入备份</button>
+        <input type="file" id="import-file" accept="application/json,.json" hidden>
+        <button class="btn btn-danger" id="btn-clear">清空全部数据</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>ℹ️ 关于漯食通</h2>
+      <p class="muted">漯食通是漯河食品工程职业大学学生自做的开源校园助手：课表、作业、成绩、快递、电费洗衣，一个页面全搞定。无广告，不收集数据。</p>
+      <p class="muted">开源协议 MIT。欢迎校友一起改、一起加自己学校：改 <code>data/timetable.json</code> 就能换成别的班级课表。仓库地址见 README。</p>
+      <p class="muted">注意：教务系统、金雀电费、海乐洗衣均不向学生开放接口，本站不做实时同步；电费、洗衣记录均为手动记账。</p>
+    </div>
+  </section>
+</main>
+
+<nav class="tabbar" id="tabbar">
+  <button data-view="today" class="active">📅<span>今日</span></button>
+  <button data-view="schedule">📚<span>课表</span></button>
+  <button data-view="homework">📝<span>作业</span><i class="badge" id="badge-hw" hidden></i></button>
+  <button data-view="grades">🎓<span>成绩</span></button>
+  <button data-view="life">🏠<span>生活</span></button>
+</nav>
+
+<div id="modal-root"></div>
+<script src="app.js"></script>
+</body>
+</html>
