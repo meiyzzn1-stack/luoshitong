@@ -12,13 +12,13 @@
 <header class="app-header">
   <div class="brand-text">
     <div class="brand">漯食通</div>
-    <div class="brand-sub" id="brand-sub">漯河食品工程职业大学 · 2026级电子商务本科2班</div>
+    <div class="brand-sub" id="brand-sub">漯河食品工程职业大学</div>
     <div class="brand-date" id="header-date">加载中…</div>
   </div>
   <img class="brand-logo" src="assets/naiwa.webp" alt="奶娃">
   <div class="class-picker">
     <label for="class-select">班级</label>
-    <select id="class-select"></select>
+    <select id="class-select"><option value="">请选择班级</option></select>
   </div>
 </header>
 
@@ -304,7 +304,7 @@
       <h2>🧺 洗衣房实时状态</h2>
       <p class="muted">直接从你手机调海乐生活的公开接口，看每台洗衣机空不空、还要等多久。不经过任何服务器；这台设备调不通时换手机流量试试。</p>
       <label>洗衣房（楼栋 / 楼层）
-        <select id="laundry-point"></select>
+        <select id="laundry-point"><option value="">请选择楼栋楼层</option></select>
       </label>
       <div class="btn-row">
         <button class="btn btn-primary" id="laundry-refresh" type="button">🔄 查一下</button>
@@ -314,7 +314,7 @@
       <div id="laundry-fallback" hidden>
         <p class="hint">点位列表拉不到，可能是这台设备调不通海乐接口（换手机流量试试），也可以直接填点位 id：</p>
         <div class="form-inline">
-          <input id="laundry-point-id" type="number" placeholder="点位 id，如 48435">
+          <input id="laundry-point-id" type="number" placeholder="点位 id，如 40704">
           <button class="btn" id="laundry-point-go" type="button">查这个点位</button>
         </div>
       </div>

@@ -11,6 +11,7 @@ var currentWeek = null;
 var CLASSES = [];       // 仓库里的班级 (data/classes.json)
 var LOCAL_CLASSES = []; // 本地导入的班级 [{id, name, data}]
 var currentClassId = null;
+var classLoadFailed = false; // 已选的班课表文件加载失败时为 true（这时才显示加载失败提示）
 
 var $ = function (s) { return document.querySelector(s); };
 var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
@@ -125,11 +126,39 @@ function findClass(id) {
 function renderClassSelect() {
   var sel = $('#class-select');
   if (!sel) return;
-  var html = '';
+  var html = '<option value="">请选择班级</option>';
   CLASSES.forEach(function (c) { html += '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>'; });
   LOCAL_CLASSES.forEach(function (c) { html += '<option value="' + esc(c.id) + '">' + esc(c.name) + '（本地）</option>'; });
   sel.innerHTML = html;
-  sel.value = currentClassId || (CLASSES[0] ? CLASSES[0].id : '');
+  sel.value = currentClassId || '';
+}
+/* 选班按钮：欢迎卡 / 课表提示卡里列出仓库班级和本地班级 */
+function classPickButtonsHtml() {
+  var html = '';
+  CLASSES.forEach(function (c) { html += '<button class="btn" type="button" data-pick-class="' + esc(c.id) + '">' + esc(c.name) + '</button>'; });
+  LOCAL_CLASSES.forEach(function (c) { html += '<button class="btn" type="button" data-pick-class="' + esc(c.id) + '">' + esc(c.name) + '（本地）</button>'; });
+  return html;
+}
+function bindClassPickButtons(root) {
+  if (!root || !root.querySelectorAll) return;
+  Array.prototype.slice.call(root.querySelectorAll('[data-pick-class]')).forEach(function (b) {
+    b.addEventListener('click', function () { loadClass(b.getAttribute('data-pick-class')); });
+  });
+  Array.prototype.slice.call(root.querySelectorAll('[data-goto-import]')).forEach(function (b) {
+    b.addEventListener('click', function () { switchView('import'); });
+  });
+}
+function clearClass() {
+  // 回到未选班状态：不自动回落到任何班（删本地班、保存值失效时用）
+  currentClassId = null;
+  TT = null;
+  classLoadFailed = false;
+  try { localStorage.removeItem(LS_CLASS_KEY); } catch (e) { /* 忽略 */ }
+  var sub = $('#brand-sub');
+  if (sub) sub.textContent = '漯河食品工程职业大学';
+  renderClassSelect();
+  fillCourseSelects();
+  renderAll();
 }
 function updateHeaderDate() {
   var now = new Date();
@@ -138,6 +167,7 @@ function updateHeaderDate() {
   $('#header-date').textContent = fmtDate(now) + ' 星期' + wdNames[now.getDay()] + ' · 第 ' + currentWeek + ' 周';
 }
 function afterClassLoaded() {
+  classLoadFailed = false;
   if (TT.meta && TT.meta.week1Start) {
     var p = String(TT.meta.week1Start).split('-');
     if (p.length === 3) WEEK1 = new Date(+p[0], +p[1] - 1, +p[2]);
@@ -163,7 +193,8 @@ function loadClass(id) {
   }
   return fetch('data/' + found.entry.file)
     .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
-    .then(function (data) { TT = data; afterClassLoaded(); });
+    .then(function (data) { TT = data; afterClassLoaded(); })
+    .catch(function (e) { classLoadFailed = true; throw e; });
 }
 
 /* ---------- 弹窗 ---------- */
@@ -191,7 +222,24 @@ function courseModal(c, week) {
 /* ---------- 今日 ---------- */
 function renderToday() {
   var el = $('#today-body');
-  if (!TT) { el.innerHTML = '<div class="card"><p class="muted">课表数据加载中…</p></div>'; return; }
+  var pending0 = DB.homework.filter(function (h) { return !h.done; }).length;
+  var badge0 = $('#badge-hw');
+  if (pending0 > 0) { badge0.hidden = false; badge0.textContent = pending0; }
+  else { badge0.hidden = true; }
+  if (!TT) {
+    if (classLoadFailed) {
+      el.innerHTML = '<div class="card"><p class="muted">课表数据加载失败：请用本地服务器打开（python3 -m http.server），不要直接双击文件。</p></div>';
+      return;
+    }
+    el.innerHTML =
+      '<div class="card"><div class="today-hero">👋 欢迎来到漯食通</div>' +
+      '<p class="muted">课表按班级来，先选你的班；作业、成绩、取件码这些记在你自己手机上，不上传。</p>' +
+      '<div class="btn-row">' + classPickButtonsHtml() +
+      '<button class="btn btn-primary" type="button" data-goto-import>📥 导入我的课表</button></div></div>' +
+      '<div class="card"><p class="muted">还没你的班？去「导入」页用图片、手动或 Excel 三种方式加课表。</p></div>';
+    bindClassPickButtons(el);
+    return;
+  }
   var now = new Date();
   var wd = now.getDay() === 0 ? 7 : now.getDay(); // 1=周一
   var week = currentWeek;
@@ -241,16 +289,23 @@ function renderToday() {
     '<div class="card"><h2>今天的课</h2>' +
     (rows || '<div class="empty">今天没有课，好好休息～</div>') + '</div>' +
     (pending ? '<div class="card"><span class="pill">待交作业 ' + pending + ' 项</span> <span class="muted">去「作业」页查看截止时间</span></div>' : '');
-
-  var badge = $('#badge-hw');
-  if (pending > 0) { badge.hidden = false; badge.textContent = pending; }
-  else { badge.hidden = true; }
 }
 
 /* ---------- 课表 ---------- */
 function renderSchedule() {
   var grid = $('#schedule-grid');
-  if (!TT) { grid.innerHTML = '<div class="card"><p class="muted">课表数据加载失败：请用本地服务器打开（python3 -m http.server），不要直接双击文件。</p></div>'; return; }
+  if (!TT) {
+    if (classLoadFailed) {
+      grid.innerHTML = '<div class="card"><p class="muted">课表数据加载失败：请用本地服务器打开（python3 -m http.server），不要直接双击文件。</p></div>';
+    } else {
+      grid.innerHTML = '<div class="card"><h2>先选班级</h2>' +
+        '<p class="muted">课表按班级来，先选你的班，或者去导入页加课表。</p>' +
+        '<div class="btn-row">' + classPickButtonsHtml() +
+        '<button class="btn btn-primary" type="button" data-goto-import>📥 导入我的课表</button></div></div>';
+      bindClassPickButtons(grid);
+    }
+    return;
+  }
   var week = viewWeek;
   var dates = weekDates(week);
   var today = new Date();
@@ -486,11 +541,10 @@ function renderWash() {
 var HAIER_BASE = 'https://yshz-user.haier-ioc.com';
 var LS_LAUNDRY_POINT = 'luoshitong_laundry_point';
 var LS_LAUNDRY_POINTS = 'luoshitong_laundry_points';
-var DEFAULT_LAUNDRY_POINT = 48435; // 20号楼一层（用户宿舍）
 var HAIER_TIMEOUT_MS = 15000;      // 接口超时
 var HAIER_REFRESH_MS = 60000;      // 自动刷新间隔
 var laundryPoints = [];            // nearPosition 返回的点位 [{id, name, idleCount, categoryCodeList}]
-var laundryPointId = DEFAULT_LAUNDRY_POINT;
+var laundryPointId = null;         // 未选时为 null：新访客不默认任何楼层
 var laundryTimer = null;
 var laundryBusy = false;
 
@@ -558,20 +612,12 @@ function loadLaundryPoints() {
       return { ok: false, stale: false, error: e };
     });
 }
-function ensureLaundryPoint() {
-  var has = false;
-  laundryPoints.forEach(function (p) { if (p.id === laundryPointId) has = true; });
-  if (has) return;
-  var hasDefault = false;
-  laundryPoints.forEach(function (p) { if (p.id === DEFAULT_LAUNDRY_POINT) hasDefault = true; });
-  laundryPointId = hasDefault ? DEFAULT_LAUNDRY_POINT : (laundryPoints[0] ? laundryPoints[0].id : DEFAULT_LAUNDRY_POINT);
-}
 function renderLaundryPoints() {
   var sel = $('#laundry-point');
   if (!sel) return;
   if (!laundryPoints.length) {
-    sel.innerHTML = '<option value="' + DEFAULT_LAUNDRY_POINT + '">20号楼一层（默认）</option>';
-    sel.value = String(laundryPointId);
+    sel.innerHTML = '<option value="">请选择楼栋楼层</option>';
+    sel.value = '';
     return;
   }
   var groups = {}, order = [];
@@ -580,7 +626,7 @@ function renderLaundryPoints() {
     if (!groups[g]) { groups[g] = []; order.push(g); }
     groups[g].push(p);
   });
-  var html = '';
+  var html = '<option value="">请选择楼栋楼层</option>';
   order.forEach(function (g) {
     html += '<optgroup label="' + esc(g) + '">';
     groups[g].forEach(function (p) {
@@ -590,7 +636,7 @@ function renderLaundryPoints() {
     html += '</optgroup>';
   });
   sel.innerHTML = html;
-  sel.value = String(laundryPointId);
+  sel.value = laundryPointId ? String(laundryPointId) : '';
 }
 function currentLaundryPoint() {
   var found = null;
@@ -666,6 +712,12 @@ function setLaundryBusy(busy) {
 function refreshLaundryDevices(scroll) {
   if (laundryBusy) return Promise.resolve();
   var status = $('#laundry-status');
+  if (!laundryPointId) {
+    // 没选过楼栋楼层：不发起查询
+    status.className = 'status-line';
+    status.textContent = '先选你的楼栋楼层，再点「查一下」。';
+    return Promise.resolve();
+  }
   var point = currentLaundryPoint();
   laundryBusy = true;
   setLaundryBusy(true);
@@ -710,35 +762,37 @@ function enterLaundry() {
   var status = $('#laundry-status');
   var fallback = $('#laundry-fallback');
   if (fallback) fallback.hidden = true;
-  if (laundryPoints.length) {
-    ensureLaundryPoint();
+  // 有已选点位才自动查 + 开 60 秒刷新；没选过只显示选择器 + 提示
+  var afterPoints = function (res) {
     renderLaundryPoints();
+    if (!laundryPointId) {
+      status.className = 'status-line';
+      status.textContent = '先选你的楼栋楼层，再点「查一下」。';
+      return;
+    }
+    if (res && res.stale) status.textContent = '点位列表是缓存的（刚才没连上海乐），设备状态仍会实时查。';
     refreshLaundryDevices(true);
     startLaundryTimer();
-    return;
-  }
+  };
+  if (laundryPoints.length) { afterPoints(null); return; }
   status.className = 'status-line';
   status.textContent = '正在拉点位列表…';
   loadLaundryPoints().then(function (res) {
-    if (res.ok) {
-      ensureLaundryPoint();
-      renderLaundryPoints();
-      if (res.stale) status.textContent = '点位列表是缓存的（刚才没连上海乐），设备状态仍会实时查。';
-      refreshLaundryDevices(true);
-    } else {
-      status.className = 'status-line err';
-      status.textContent = '点位列表拉不到：' + friendlyHaierError(res.error) + '。';
-      if (fallback) fallback.hidden = false;
-      renderLaundryPoints();
-      // 点位列表失败也不耽误查默认点位的设备；设备查到了就把列表失败的原因留在状态行
+    if (res.ok) { afterPoints(res); return; }
+    status.className = 'status-line err';
+    status.textContent = '点位列表拉不到：' + friendlyHaierError(res.error) + '。';
+    if (fallback) fallback.hidden = false;
+    renderLaundryPoints();
+    // 点位列表失败也不耽误查已选点位的设备；没选过点位时不自动查
+    if (laundryPointId) {
       refreshLaundryDevices(true).then(function () {
         if (status.textContent.indexOf('已更新') === 0) {
           status.className = 'status-line err';
           status.textContent = '点位列表拉不到：' + friendlyHaierError(res.error) + '（设备状态仍可实时查）。';
         }
       });
+      startLaundryTimer();
     }
-    startLaundryTimer();
   });
 }
 
@@ -772,7 +826,7 @@ function switchView(name) {
 }
 
 function fillCourseSelects() {
-  var names = courseNames();
+  var names = TT ? courseNames() : [];
   ['#hw-course', '#grade-course'].forEach(function (sel) {
     $(sel).innerHTML = names.map(function (n) { return '<option>' + esc(n) + '</option>'; }).join('') +
       '<option>其他</option>';
@@ -855,7 +909,11 @@ function bindEvents() {
 
   /* 顶栏班级切换 */
   var classSel = $('#class-select');
-  if (classSel) classSel.addEventListener('change', function () { loadClass(classSel.value); });
+  if (classSel) classSel.addEventListener('change', function () {
+    var v = classSel.value;
+    if (!v) return; // 「请选择班级」占位，不选班
+    loadClass(v).catch(function () { renderAll(); });
+  });
 
   /* 洗衣页 */
   $('#laundry-refresh').addEventListener('click', function () { refreshLaundryDevices(true); });
@@ -865,6 +923,7 @@ function bindEvents() {
     laundryPointId = v;
     try { localStorage.setItem(LS_LAUNDRY_POINT, String(v)); } catch (e) { /* 忽略 */ }
     refreshLaundryDevices(true);
+    startLaundryTimer(); // 新访客刚选点位时进页没开定时器，这里补开
   });
   $('#laundry-points-refresh').addEventListener('click', function () {
     var btn = $('#laundry-points-refresh');
@@ -877,10 +936,9 @@ function bindEvents() {
       btn.disabled = false;
       btn.textContent = '刷新点位列表';
       if (res.ok) {
-        ensureLaundryPoint();
         renderLaundryPoints();
         status.textContent = res.stale ? '点位列表是缓存的（刚才没连上海乐）。' : '点位列表已刷新，共 ' + laundryPoints.length + ' 个点位。';
-        refreshLaundryDevices(true);
+        if (laundryPointId) refreshLaundryDevices(true);
       } else {
         status.className = 'status-line err';
         status.textContent = '点位列表拉不到：' + friendlyHaierError(res.error) + '。';
@@ -890,13 +948,14 @@ function bindEvents() {
   });
   $('#laundry-point-go').addEventListener('click', function () {
     var v = parseInt($('#laundry-point-id').value, 10);
-    if (!v) { alert('请先填点位 id（数字，如 48435）'); return; }
+    if (!v) { alert('请先填点位 id（数字，如 40704）'); return; }
     laundryPointId = v;
     try { localStorage.setItem(LS_LAUNDRY_POINT, String(v)); } catch (e) { /* 忽略 */ }
     var fallback = $('#laundry-fallback');
     if (fallback) fallback.hidden = true;
     renderLaundryPoints();
     refreshLaundryDevices(true);
+    startLaundryTimer(); // 手动填 id 查点位时同样补开定时器
   });
 
   /* 导入页 */
@@ -1487,10 +1546,7 @@ function deleteLocalClass(id) {
   saveLocalClasses();
   renderClassSelect();
   renderLocalClassList();
-  if (currentClassId === id) {
-    var fallback = CLASSES[0] ? CLASSES[0].id : null;
-    if (fallback) loadClass(fallback);
-  }
+  if (currentClassId === id) clearClass();
 }
 
 /* ---------- 导入页切换 / 渲染 ---------- */
@@ -1515,27 +1571,29 @@ function init() {
   loadDB();
   loadLocalClasses();
   bindEvents();
+  setInterval(renderToday, 60000); // 每分钟刷新今日倒计时（无班级时只刷新欢迎卡）
   fetch('data/classes.json')
     .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
     .then(function (data) { CLASSES = (data && data.classes) || []; })
     .catch(function () {
-      // classes.json 读不到时退回默认班，保证老数据仍能打开
+      // classes.json 读不到时只用来解析「已保存」的班级 id，不再给新访客自动选班
       CLASSES = [{ id: '2026-dianshang-2', name: '2026级电子商务本科2班', file: 'timetable-2026-dianshang-2.json' }];
     })
     .then(function () {
       renderClassSelect();
       var saved = null;
       try { saved = localStorage.getItem(LS_CLASS_KEY); } catch (e) { /* 忽略 */ }
-      var id = (saved && findClass(saved)) ? saved : (CLASSES[0] ? CLASSES[0].id : null);
-      if (!id) throw new Error('no class');
-      return loadClass(id);
-    })
-    .then(function () {
-      setInterval(renderToday, 60000); // 每分钟刷新今日倒计时
-    })
-    .catch(function () {
+      if (saved && findClass(saved)) {
+        // 老用户：直接进已保存的班
+        return loadClass(saved).catch(function () {
+          renderAll(); // classLoadFailed 已置位，今日 / 课表显示加载失败提示
+        });
+      }
+      // 新访客：不默认任何班，显示欢迎卡 / 选班提示
+      var sub = $('#brand-sub');
+      if (sub) sub.textContent = '漯河食品工程职业大学';
+      fillCourseSelects();
       renderAll();
-      $('#schedule-grid').innerHTML = '<div class="card"><p class="muted">课表数据加载失败：请用本地服务器打开（python3 -m http.server），不要直接双击文件。</p></div>';
     });
 }
 document.addEventListener('DOMContentLoaded', init);
