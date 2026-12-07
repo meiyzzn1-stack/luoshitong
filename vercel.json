@@ -1,0 +1,1 @@
+{"rewrites":[{"destination":"https://yshz-user.haier-ioc.com/:path*","source":"/api/haier/:path*"}]}
