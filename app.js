@@ -1,4 +1,4 @@
-/* 漯食通 v2.4.4 · 纯前端，无后端，数据只存 localStorage；多班级 + 图片/手动/Excel 三种课表导入 + 创作者中心/建议反馈/打赏 */
+/* 漯食通 v2.4.5 · 纯前端，无后端，数据只存 localStorage；多班级 + 图片/手动/Excel 三种课表导入 + 创作者中心/建议反馈/打赏 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -1323,12 +1323,19 @@ function handleImageFile(file) {
    两个词，单个词匹配不到周次模式，锚点不足 → 行返回空 → 仍 0 门。主路改用 data.lines
    的行文本做锚点（行内文字是完整的，周次不被拆散），词级锚点做后备，再回退标签检测。
    返回值多带 colCount（表头认出数 0–7）与 rowCount（行认出数 0–5），回调拼进状态行
-   方便下次截图直接看出卡在哪一步。 */
+   方便下次截图直接看出卡在哪一步。
+   容错（v2.4.5）：列校准改用正文锚点——表头间距 ≠ 正文间距，照片透视让正文列相对
+   表头漂移，插值列用表头间距外推会把边界附近的词分到左邻列（手机实测周二的课跑
+   到周一、周四 5-6 节的课跑到周三）。对直接认出的列取周次锚点 cx 中位值（正文位
+   置）与正文间距，插值列以最近已认出列的正文位置为锚外推；教师提取加兜底（周次
+   括号前紧邻的 2–4 字中文名，名字前须是非中文字符、且不是课程名本身或其子串）；
+   没认出来的行标真实行号（slot）不再是 0。 */
 function parseOcrResult(data) {
   var words = (data.words || []).filter(function (w) { return w.text && String(w.text).trim(); });
   var courses = [], unparsed = [];
   if (!words.length) return { courses: courses, unparsed: unparsed, colCount: 0, rowCount: 0 };
   var cols = detectOcrColumns(words);
+  cols = calibrateOcrColumns(words, data.lines, cols); // v2.4.5：正文锚点校准列位置
   var rows = detectOcrRows(words, cols, data.lines);
   if (cols.length === 7 && rows.length >= 2) {
     var cells = groupOcrWords(words, cols, rows);
@@ -1340,7 +1347,7 @@ function parseOcrResult(data) {
         courses.forEach(function (c) { if (c.name === parsed.name && c.weekday === parsed.weekday && c.slot === parsed.slot) dup = true; });
         if (!dup) courses.push(parsed);
       } else if (cells[key].replace(/\s+/g, '').length > 1) {
-        unparsed.push({ row: 0, text: cells[key].replace(/\n/g, ' / ') });
+        unparsed.push({ row: +parts[1], text: cells[key].replace(/\n/g, ' / ') });
       }
     });
   }
@@ -1386,7 +1393,7 @@ function detectOcrColumns(words) {
   order.forEach(function (n, i) {
     if (map[n]) {
       var b = map[n].bbox || { x0: 0, x1: 0, y0: 0, y1: 0 };
-      found.push({ weekday: i + 1, x0: b.x0, x1: b.x1, cx: (b.x0 + b.x1) / 2, cy: (b.y0 + b.y1) / 2, w: Math.max(b.x1 - b.x0, 1) });
+      found.push({ weekday: i + 1, x0: b.x0, x1: b.x1, cx: (b.x0 + b.x1) / 2, cy: (b.y0 + b.y1) / 2, w: Math.max(b.x1 - b.x0, 1), direct: true });
     }
   });
   if (found.length < 3) return [];
@@ -1412,10 +1419,92 @@ function detectOcrColumns(words) {
     found.forEach(function (c) { var dd = Math.abs(c.weekday - wd); if (dd < bestD) { bestD = dd; anchor = c; } });
     if (!anchor) return;
     var cx = anchor.cx + step * (wd - anchor.weekday);
-    cols.push({ weekday: wd, x0: cx - wMid / 2, x1: cx + wMid / 2, cx: cx, cy: cyMid });
+    cols.push({ weekday: wd, x0: cx - wMid / 2, x1: cx + wMid / 2, cx: cx, cy: cyMid, direct: false });
   });
   cols.sort(function (a, b) { return a.weekday - b.weekday; });
   return cols.length === 7 ? cols : [];
+}
+/* 列校准（v2.4.5）：表头间距 ≠ 正文间距——照片透视让正文列位置相对表头漂移，
+   插值列（尤其一二三列）用表头间距外推会把边界附近的词分到左邻列（手机实测：
+   周二的课跑到周一、周四 5-6 节的课跑到周三；同时教师全空，因为教师词也被分走）。
+   对直接认出的列，收集落在各列附近的周次锚点（行级 lines 与词级 words 都算），
+   取每列锚点 cx 的中位值（正文位置）与相邻列间距（正文间距）；插值列以最近已认
+   出列的正文位置为锚、用正文间距外推，不再用表头间距。锚点不足或间距不合理时
+   回退表头位置。表头检测本身不动（仍用于确认 7 列与星期映射）。 */
+function calibrateOcrColumns(words, lines, cols) {
+  if (!cols || cols.length !== 7) return cols;
+  var steps = [];
+  for (var i = 1; i < cols.length; i++) steps.push(cols[i].cx - cols[i - 1].cx);
+  steps.sort(function (a, b) { return a - b; });
+  var headerStep = steps.length ? steps[Math.floor(steps.length / 2)] : 0;
+  if (!(headerStep > 0)) return cols;
+  var headerCy = Math.min.apply(null, cols.map(function (c) { return c.cy; }));
+  var tol = headerStep * 0.6;
+  var anchors = []; // {cx}
+  (words || []).forEach(function (w) {
+    var t = String(w.text || '').trim();
+    var b = w.bbox || { x0: 0, x1: 0, y0: 0, y1: 0 };
+    if ((b.y0 + b.y1) / 2 <= headerCy + 5) return; // 表头行及以上不要
+    if (!/\d+\s*[-~～]\s*\d+\s*周/.test(t)) return;
+    anchors.push({ cx: (b.x0 + b.x1) / 2 });
+  });
+  (lines || []).forEach(function (ln) {
+    var t = String(ln.text || '');
+    var b = ln.bbox || { x0: 0, x1: 0, y0: 0, y1: 0 };
+    if ((b.y0 + b.y1) / 2 <= headerCy + 5) return;
+    if (!/\d+\s*[-~～]\s*\d+\s*周/.test(t)) return;
+    // 行可能横跨多列（如 OCR 把相邻格文字并成一行），太宽的行中心不可信，跳过。
+    if ((b.x1 - b.x0) > headerStep * 1.5) return;
+    anchors.push({ cx: (b.x0 + b.x1) / 2 });
+  });
+  if (!anchors.length) return cols;
+  // 锚点按最近的直接认出列归组（只算一次，不重复计入多列），取每列中位 cx。
+  var bodyCx = {}; // weekday -> median cx
+  cols.forEach(function (c) { if (c.direct) bodyCx[c.weekday] = []; });
+  anchors.forEach(function (a) {
+    var best = null, bestD = 1e9;
+    cols.forEach(function (c) {
+      if (!c.direct) return;
+      var d = Math.abs(a.cx - c.cx);
+      if (d < bestD) { bestD = d; best = c; }
+    });
+    if (best && bestD <= tol) bodyCx[best.weekday].push(a.cx);
+  });
+  Object.keys(bodyCx).forEach(function (k) {
+    var xs = bodyCx[k].sort(function (a, b) { return a - b; });
+    bodyCx[k] = xs.length ? xs[Math.floor(xs.length / 2)] : null;
+  });
+  var withBody = Object.keys(bodyCx).map(Number).filter(function (wd) { return bodyCx[wd] != null; }).sort(function (a, b) { return a - b; });
+  if (!withBody.length) return cols;
+  // 正文间距：相邻已认出列（weekday 差 1）的正文位置差取中位；不合理时回退表头间距。
+  var bodySteps = [];
+  for (var i = 1; i < withBody.length; i++) {
+    var a = withBody[i - 1], b = withBody[i];
+    if (b - a === 1 && bodyCx[b] > bodyCx[a]) bodySteps.push(bodyCx[b] - bodyCx[a]);
+  }
+  bodySteps.sort(function (x, y) { return x - y; });
+  var bodyStep = bodySteps.length ? bodySteps[Math.floor(bodySteps.length / 2)] : 0;
+  if (!(bodyStep > 0) || bodyStep < headerStep * 0.5 || bodyStep > headerStep * 1.5) bodyStep = headerStep;
+  return cols.map(function (c) {
+    var nc = {}, k;
+    for (k in c) nc[k] = c[k];
+    var wHalf = (c.x1 - c.x0) / 2;
+    if (bodyCx[c.weekday] != null) {
+      nc.cx = bodyCx[c.weekday];
+    } else if (!c.direct) {
+      // 插值列：以最近的已认出列为锚、用正文间距外推（锚优先取有正文位置的列）。
+      var anchor = null, anchorCx = null, bestD = 1e9;
+      cols.forEach(function (d) {
+        if (!d.direct) return;
+        var dd = Math.abs(d.weekday - c.weekday);
+        if (dd < bestD) { bestD = dd; anchor = d; anchorCx = bodyCx[d.weekday] != null ? bodyCx[d.weekday] : d.cx; }
+      });
+      if (anchor) nc.cx = anchorCx + bodyStep * (c.weekday - anchor.weekday);
+    }
+    nc.x0 = nc.cx - wHalf;
+    nc.x1 = nc.cx + wHalf;
+    return nc;
+  });
 }
 /* 行检测（v2.4.4）：分发器——先走行级锚点（data.lines 行文本完整，周次不被拆散），
    再走词级锚点（v2.4.3），最后回退标签检测（v2.4.2 插值）；三路都失败才返回空。
@@ -1698,6 +1787,15 @@ function parseOcrCell(text, weekday, slotFromRow) {
   var name = clean[0] || '';
   var teacher = '';
   if (clean.length > 1 && /^[\u4e00-\u9fa5]{2,4}$/.test(clean[1])) teacher = clean[1];
+  if (!teacher) {
+    /* 兜底（v2.4.5）：教师常和教室同行（如“张晓丽 K1-505”）被教室过滤整行清掉，
+       或与周次粘在一行，clean[1] 拿不到。直接在 joined 里找周次括号前紧邻的
+       2–4 字中文名。名字前须是非中文字符（行首或空格），否则 {2,4} 贪婪匹配会从
+       课程名尾部多吞一个字（如把“基础张晓丽”当成教师）；取到的名若是课程名本身
+       或其子串则不要。 */
+    var tm = joined.match(/(?:^|[^\u4e00-\u9fa5])([\u4e00-\u9fa5]{2,4})\s*[\[\(]?\s*\d+\s*[-~～]\s*\d+\s*周/);
+    if (tm && tm[1] !== name && name.indexOf(tm[1]) < 0) teacher = tm[1];
+  }
   if (!name) return null;
   return makeImportRow({ name: name, teacher: teacher, room: room, weekday: weekday, slot: slot, weeksText: weeksLabel });
 }
