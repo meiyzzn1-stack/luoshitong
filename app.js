@@ -1,4 +1,4 @@
-/* 漯食通 v2.4.2 · 纯前端，无后端，数据只存 localStorage；多班级 + 图片/手动/Excel 三种课表导入 + 创作者中心/建议反馈/打赏 */
+/* 漯食通 v2.4.3 · 纯前端，无后端，数据只存 localStorage；多班级 + 图片/手动/Excel 三种课表导入 + 创作者中心/建议反馈/打赏 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -1314,7 +1314,10 @@ function handleImageFile(file) {
    思路：用词级坐标框定位「星期一..日」表头定列、左侧「一..五」定行，
    再把词按格子归组；每格按「课程名 / 教师 [周次][时段] / 教室」的格式拆。
    容错（v2.4.2）：表头认劈认错时放宽匹配，认出 ≥3 个就插值补齐 7 列；行号认出 ≥2 个
-   就插值补齐 5 行；少于这个数仍按原逻辑返回空。 */
+   就插值补齐 5 行；少于这个数仍按原逻辑返回空。
+   容错（v2.4.3）：行检测不再依赖左侧 tiny 的「一..五」行号——真实 OCR 里这些单字基本认不
+   出来（手机实测行号全灭），主路改用含周次模式的词做锚点聚类出行高，认不出锚点时才回退
+   到标签检测；行聚类失败仍返回空。 */
 function parseOcrResult(data) {
   var words = (data.words || []).filter(function (w) { return w.text && String(w.text).trim(); });
   var courses = [], unparsed = [];
@@ -1408,9 +1411,121 @@ function detectOcrColumns(words) {
   cols.sort(function (a, b) { return a.weekday - b.weekday; });
   return cols.length === 7 ? cols : [];
 }
-/* 行检测：左侧「一..五」（含「第X」写法）认出 ≥2 个就用中位纵向间距外推补齐其余行，
-   凑满 5 行；认出少于 2 个仍返回空（原逻辑）。 */
+/* 行检测（v2.4.3）：主路不再依赖左侧 tiny 的「一..五」行号——真实 OCR 里这些单字基本认不
+   出来（手机实测行号全灭，降质复现图里被认成“上午/B/S”碎片）。改用内容锚点聚类：收集含周
+   次模式（N-M周）的词（每门课格子里基本都有一个），按 cy 排序，相邻 cy 间隔超过中位间隔
+   2 倍处切分；切出来多于 5 簇时从最小间隔起依次合并回 5 簇（照片轻微倾斜会让同行锚点 cy
+   漂移、造成假切分）；切出来少于 2 簇时用“最大间隔跳变”重试（锚点稀疏时中位间隔会退化成
+   行距、切不出簇）。每簇 cy 取均值即行高，slot 先按簇顺序取 1..5，再用簇内 [a-b节] 模式
+   校准（parseOcrCell 用的同款映射：1→1、3→2、5→3、7→4、9→5），校准后 slot 不严格递
+   增时退回顺序。锚点词少于 5 个或聚类失败时，回退到标签检测（含 v2.4.2 插值）；两路都失
+   败才返回空。 */
 function detectOcrRows(words, cols) {
+  if (!cols.length) return [];
+  var clustered = detectOcrRowsByAnchors(words, cols);
+  if (clustered.length >= 2) return clustered;
+  return detectOcrRowsByLabels(words, cols);
+}
+function detectOcrRowsByAnchors(words, cols) {
+  var headerCy = Math.min.apply(null, cols.map(function (c) { return c.cy; }));
+  var firstX = cols[0].x0, lastX = cols[cols.length - 1].x1;
+  var anchors = [];
+  words.forEach(function (w) {
+    var t = String(w.text).trim();
+    var b = w.bbox || { x0: 0, x1: 0, y0: 0, y1: 0 };
+    var cy = (b.y0 + b.y1) / 2;
+    if (cy <= headerCy + 5) return; // 表头行及以上不要
+    if (b.x1 <= firstX) return; // 最左列（行标区）不要
+    if (b.x0 >= lastX) return; // 表格以右不要
+    if (!/\d+\s*[-~～]\s*\d+\s*周/.test(t)) return;
+    anchors.push({ cy: cy, text: t });
+  });
+  if (anchors.length < 5) return [];
+  anchors.sort(function (a, b) { return a.cy - b.cy; });
+  var cys = anchors.map(function (a) { return a.cy; });
+  var clusters = splitByMedianGap(cys);
+  if (!clusters) clusters = splitByBiggestJump(cys);
+  if (!clusters || clusters.length < 2) return [];
+  // 倾斜导致同行锚点 cy 漂移、假切分出多簇时，从最小间隔起依次合并回 5 簇
+  while (clusters.length > 5) {
+    var bestK = -1, bestGap = 1e9;
+    for (var k = 0; k < clusters.length - 1; k++) {
+      var gap = clusters[k + 1][0] - clusters[k][clusters[k].length - 1];
+      if (gap < bestGap) { bestGap = gap; bestK = k; }
+    }
+    if (bestK < 0) return [];
+    clusters[bestK] = clusters[bestK].concat(clusters[bestK + 1]);
+    clusters.splice(bestK + 1, 1);
+  }
+  var rows = clusters.map(function (cl, idx) {
+    var sum = 0;
+    cl.forEach(function (v) { sum += v; });
+    return { slot: idx + 1, cy: sum / cl.length };
+  });
+  // slot 校准：每簇在其 cy 带内找 [a-b节] 模式，按节数映射
+  rows.forEach(function (r) {
+    var firsts = [];
+    words.forEach(function (w) {
+      var b = w.bbox || { x0: 0, x1: 0, y0: 0, y1: 0 };
+      if (Math.abs((b.y0 + b.y1) / 2 - r.cy) > 45) return;
+      var m = String(w.text).match(/\[?\s*(\d+)\s*[-~～]\s*(\d+)\s*节/);
+      if (m) firsts.push(+m[1]);
+    });
+    if (!firsts.length) return;
+    firsts.sort(function (a, b) { return a - b; });
+    var f = firsts[Math.floor(firsts.length / 2)];
+    var mapped = f === 1 ? 1 : f === 3 ? 2 : f === 5 ? 3 : f === 7 ? 4 : f === 9 ? 5 : 0;
+    if (mapped) r.slot = mapped;
+  });
+  // 校准后 slot 须严格递增，否则退回按簇顺序
+  for (var i = 1; i < rows.length; i++) {
+    if (rows[i].slot <= rows[i - 1].slot) {
+      rows.forEach(function (r, j) { r.slot = j + 1; });
+      break;
+    }
+  }
+  return rows;
+}
+/* 一维切分（主规则）：已排序的 cy，相邻间隔超过中位间隔 2 倍处切。中位间隔为 0 时
+   （同行锚点 cy 完全相同）阈值为 0，任意正间隔都切——同行不切、跨行必切，仍然正确。 */
+function splitByMedianGap(cys) {
+  var diffs = [];
+  for (var i = 1; i < cys.length; i++) diffs.push(cys[i] - cys[i - 1]);
+  diffs.sort(function (a, b) { return a - b; });
+  var med = diffs[Math.floor(diffs.length / 2)];
+  var thr = med * 2;
+  var clusters = [[cys[0]]];
+  for (var j = 1; j < cys.length; j++) {
+    if (cys[j] - cys[j - 1] > thr) clusters.push([cys[j]]);
+    else clusters[clusters.length - 1].push(cys[j]);
+  }
+  return clusters;
+}
+/* 一维切分（备选）：锚点稀疏时中位间隔会退化成行距、主规则切不出簇。找排序后间隔的最大
+   跳变（后值 / 前值 > 3），在跳变处切；切分点须在 1..4 个之间才有效。 */
+function splitByBiggestJump(cys) {
+  var diffs = [];
+  for (var i = 1; i < cys.length; i++) diffs.push(cys[i] - cys[i - 1]);
+  var s = diffs.slice().sort(function (a, b) { return a - b; });
+  var bestI = -1, bestRatio = 3;
+  for (var i = 1; i < s.length; i++) {
+    var r = s[i] / Math.max(s[i - 1], 1);
+    if (r > bestRatio) { bestRatio = r; bestI = i; }
+  }
+  if (bestI < 0) return null;
+  var thr = s[bestI], nCuts = 0;
+  diffs.forEach(function (d) { if (d >= thr) nCuts++; });
+  if (nCuts < 1 || nCuts > 4) return null;
+  var clusters = [[cys[0]]];
+  for (var j = 1; j < cys.length; j++) {
+    if (cys[j] - cys[j - 1] >= thr) clusters.push([cys[j]]);
+    else clusters[clusters.length - 1].push(cys[j]);
+  }
+  return clusters;
+}
+/* 行检测回退：左侧「一..五」（含「第X」写法）认出 ≥2 个就用中位纵向间距外推补齐其余行，
+   凑满 5 行；认出少于 2 个仍返回空（原逻辑）。 */
+function detectOcrRowsByLabels(words, cols) {
   if (!cols.length) return [];
   var firstX = cols[0].x0;
   var found = {};
