@@ -1,4 +1,4 @@
-/* 漯食通 v2.4.3 · 纯前端，无后端，数据只存 localStorage；多班级 + 图片/手动/Excel 三种课表导入 + 创作者中心/建议反馈/打赏 */
+/* 漯食通 v2.4.4 · 纯前端，无后端，数据只存 localStorage；多班级 + 图片/手动/Excel 三种课表导入 + 创作者中心/建议反馈/打赏 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -1288,15 +1288,16 @@ function handleImageFile(file) {
       rawText.textContent = data.text || '';
       rawBox.hidden = false;
       var parsed = parseOcrResult(data);
+      var diag = '（表头认出 ' + (parsed.colCount || 0) + '/7 · 行认出 ' + (parsed.rowCount || 0) + '/5）';
       parsed.courses.forEach(function (c) { importRows.push(c); });
       renderReviewList();
       renderUnparsed(parsed.unparsed);
       if (!parsed.courses.length) {
         status.className = 'status-line err';
-        status.textContent = '没从图片里认出课程。图片可能太糊、太暗或不是课程总览表。请对着上面这张图，用「手动输入」一门一门填。';
+        status.textContent = '没从图片里认出课程。图片可能太糊、太暗或不是课程总览表。请对着上面这张图，用「手动输入」一门一门填。' + diag;
       } else {
         status.textContent = '识别出 ' + parsed.courses.length + ' 门课（识别一定会错，请在下面逐项核对）' +
-          (parsed.unparsed.length ? '，' + parsed.unparsed.length + ' 处没认出来' : '');
+          (parsed.unparsed.length ? '，' + parsed.unparsed.length + ' 处没认出来' : '') + ' ' + diag;
       }
     }).catch(function (e) {
       status.className = 'status-line err';
@@ -1317,13 +1318,18 @@ function handleImageFile(file) {
    就插值补齐 5 行；少于这个数仍按原逻辑返回空。
    容错（v2.4.3）：行检测不再依赖左侧 tiny 的「一..五」行号——真实 OCR 里这些单字基本认不
    出来（手机实测行号全灭），主路改用含周次模式的词做锚点聚类出行高，认不出锚点时才回退
-   到标签检测；行聚类失败仍返回空。 */
+   到标签检测；行聚类失败仍返回空。
+   容错（v2.4.4）：词级锚点也靠不住——真实 OCR 常把 “[6-17周]” 拆成 “[6-17”+“周]”
+   两个词，单个词匹配不到周次模式，锚点不足 → 行返回空 → 仍 0 门。主路改用 data.lines
+   的行文本做锚点（行内文字是完整的，周次不被拆散），词级锚点做后备，再回退标签检测。
+   返回值多带 colCount（表头认出数 0–7）与 rowCount（行认出数 0–5），回调拼进状态行
+   方便下次截图直接看出卡在哪一步。 */
 function parseOcrResult(data) {
   var words = (data.words || []).filter(function (w) { return w.text && String(w.text).trim(); });
   var courses = [], unparsed = [];
-  if (!words.length) return { courses: courses, unparsed: unparsed };
+  if (!words.length) return { courses: courses, unparsed: unparsed, colCount: 0, rowCount: 0 };
   var cols = detectOcrColumns(words);
-  var rows = detectOcrRows(words, cols);
+  var rows = detectOcrRows(words, cols, data.lines);
   if (cols.length === 7 && rows.length >= 2) {
     var cells = groupOcrWords(words, cols, rows);
     Object.keys(cells).forEach(function (key) {
@@ -1338,7 +1344,7 @@ function parseOcrResult(data) {
       }
     });
   }
-  return { courses: courses, unparsed: unparsed };
+  return { courses: courses, unparsed: unparsed, colCount: cols.length, rowCount: rows.length };
 }
 /* 表头检测：先精确匹配「星期X」，再放宽接受含「星期」＋一二三四五六日任一字的词
    （如「星期四|」「|星期六」，Tesseract 常把表头认劈、认错）；认出 ≥3 个就用相邻表头的中位
@@ -1411,20 +1417,91 @@ function detectOcrColumns(words) {
   cols.sort(function (a, b) { return a.weekday - b.weekday; });
   return cols.length === 7 ? cols : [];
 }
-/* 行检测（v2.4.3）：主路不再依赖左侧 tiny 的「一..五」行号——真实 OCR 里这些单字基本认不
-   出来（手机实测行号全灭，降质复现图里被认成“上午/B/S”碎片）。改用内容锚点聚类：收集含周
-   次模式（N-M周）的词（每门课格子里基本都有一个），按 cy 排序，相邻 cy 间隔超过中位间隔
-   2 倍处切分；切出来多于 5 簇时从最小间隔起依次合并回 5 簇（照片轻微倾斜会让同行锚点 cy
-   漂移、造成假切分）；切出来少于 2 簇时用“最大间隔跳变”重试（锚点稀疏时中位间隔会退化成
-   行距、切不出簇）。每簇 cy 取均值即行高，slot 先按簇顺序取 1..5，再用簇内 [a-b节] 模式
-   校准（parseOcrCell 用的同款映射：1→1、3→2、5→3、7→4、9→5），校准后 slot 不严格递
-   增时退回顺序。锚点词少于 5 个或聚类失败时，回退到标签检测（含 v2.4.2 插值）；两路都失
-   败才返回空。 */
-function detectOcrRows(words, cols) {
+/* 行检测（v2.4.4）：分发器——先走行级锚点（data.lines 行文本完整，周次不被拆散），
+   再走词级锚点（v2.4.3），最后回退标签检测（v2.4.2 插值）；三路都失败才返回空。
+   行级锚点取含周次模式的行，以行 bbox 的 cy 聚类；词级锚点取含周次模式的词。
+   聚类共用 clusterAnchorCys：相邻间隔超过中位间隔 2 倍处切分，少于 2 簇时用
+   splitByBiggestJump 重试，多于 5 簇时从最小间隔起依次合并回 5 簇；每簇 cy 取均值
+   即行高，slot 先按簇顺序取 1..5，再用簇内 [a-b节] 模式校准（parseOcrCell 的同款
+   映射：1→1、3→2、5→3、7→4、9→5），校准后不严格递增时退回顺序。 */
+function detectOcrRows(words, cols, lines) {
   if (!cols.length) return [];
-  var clustered = detectOcrRowsByAnchors(words, cols);
+  var clustered = detectOcrRowsByLineAnchors(lines, cols);
+  if (clustered.length >= 2) return clustered;
+  clustered = detectOcrRowsByAnchors(words, cols);
   if (clustered.length >= 2) return clustered;
   return detectOcrRowsByLabels(words, cols);
+}
+/* 锚点 cy 聚类成行（v2.4.4 抽出供行级/词级锚点共用）：已排序的 cy，相邻间隔超过中位
+   间隔 2 倍处切分；切出少于 2 簇时用“最大间隔跳变”重试；多于 5 簇时从最小间隔起依次
+   合并回 5 簇；每簇 cy 取均值即行高，slot 先按簇顺序取 1..5，再用校准函数按簇内
+   [a-b节] 模式修正（calibrate(cy) 返回映射后的 slot，0 表示无校准信息）；校准后
+   slot 不严格递增时退回顺序。 */
+function clusterAnchorCys(cys, calibrate) {
+  var clusters = splitByMedianGap(cys);
+  if (!clusters || clusters.length < 2) clusters = splitByBiggestJump(cys);
+  if (!clusters || clusters.length < 2) return [];
+  while (clusters.length > 5) {
+    var bestK = -1, bestGap = 1e9;
+    for (var k = 0; k < clusters.length - 1; k++) {
+      var gap = clusters[k + 1][0] - clusters[k][clusters[k].length - 1];
+      if (gap < bestGap) { bestGap = gap; bestK = k; }
+    }
+    if (bestK < 0) return [];
+    clusters[bestK] = clusters[bestK].concat(clusters[bestK + 1]);
+    clusters.splice(bestK + 1, 1);
+  }
+  var rows = clusters.map(function (cl, idx) {
+    var sum = 0;
+    cl.forEach(function (v) { sum += v; });
+    return { slot: idx + 1, cy: sum / cl.length };
+  });
+  rows.forEach(function (r) {
+    var m = calibrate(r.cy);
+    if (m) r.slot = m;
+  });
+  for (var i = 1; i < rows.length; i++) {
+    if (rows[i].slot <= rows[i - 1].slot) {
+      rows.forEach(function (r, j) { r.slot = j + 1; });
+      break;
+    }
+  }
+  return rows;
+}
+/* 行级锚点（v2.4.4）：Tesseract 的 data.lines 每行文本是完整的，“[6-17周]”不会像词
+   级那样被拆成 “[6-17”+“周]” 两个词。取含周次模式的行做锚点，以行 bbox 的 cy 聚类；
+   slot 校准用行文本里的 [a-b节]（行文本完整，校准比词级更稳）。行级锚点少于 5 个时
+   返回空，由分发器回退词级锚点。 */
+function detectOcrRowsByLineAnchors(lines, cols) {
+  if (!cols.length || !lines || !lines.length) return [];
+  var headerCy = Math.min.apply(null, cols.map(function (c) { return c.cy; }));
+  var firstX = cols[0].x0, lastX = cols[cols.length - 1].x1;
+  var anchors = [];
+  lines.forEach(function (ln) {
+    var t = String(ln.text || '');
+    var b = ln.bbox || { x0: 0, x1: 0, y0: 0, y1: 0 };
+    var cy = (b.y0 + b.y1) / 2;
+    if (cy <= headerCy + 5) return;
+    if (b.x1 <= firstX) return;
+    if (b.x0 >= lastX) return;
+    if (!/\d+\s*[-~～]\s*\d+\s*周/.test(t)) return;
+    anchors.push({ cy: cy, text: t });
+  });
+  if (anchors.length < 5) return [];
+  anchors.sort(function (a, b) { return a.cy - b.cy; });
+  var cys = anchors.map(function (a) { return a.cy; });
+  return clusterAnchorCys(cys, function (cy) {
+    var firsts = [];
+    anchors.forEach(function (a) {
+      if (Math.abs(a.cy - cy) > 45) return;
+      var re = /\[?\s*(\d+)\s*[-~～]\s*(\d+)\s*节/g, m;
+      while ((m = re.exec(a.text))) firsts.push(+m[1]);
+    });
+    if (!firsts.length) return 0;
+    firsts.sort(function (a, b) { return a - b; });
+    var f = firsts[Math.floor(firsts.length / 2)];
+    return f === 1 ? 1 : f === 3 ? 2 : f === 5 ? 3 : f === 7 ? 4 : f === 9 ? 5 : 0;
+  });
 }
 function detectOcrRowsByAnchors(words, cols) {
   var headerCy = Math.min.apply(null, cols.map(function (c) { return c.cy; }));
@@ -1443,48 +1520,19 @@ function detectOcrRowsByAnchors(words, cols) {
   if (anchors.length < 5) return [];
   anchors.sort(function (a, b) { return a.cy - b.cy; });
   var cys = anchors.map(function (a) { return a.cy; });
-  var clusters = splitByMedianGap(cys);
-  if (!clusters) clusters = splitByBiggestJump(cys);
-  if (!clusters || clusters.length < 2) return [];
-  // 倾斜导致同行锚点 cy 漂移、假切分出多簇时，从最小间隔起依次合并回 5 簇
-  while (clusters.length > 5) {
-    var bestK = -1, bestGap = 1e9;
-    for (var k = 0; k < clusters.length - 1; k++) {
-      var gap = clusters[k + 1][0] - clusters[k][clusters[k].length - 1];
-      if (gap < bestGap) { bestGap = gap; bestK = k; }
-    }
-    if (bestK < 0) return [];
-    clusters[bestK] = clusters[bestK].concat(clusters[bestK + 1]);
-    clusters.splice(bestK + 1, 1);
-  }
-  var rows = clusters.map(function (cl, idx) {
-    var sum = 0;
-    cl.forEach(function (v) { sum += v; });
-    return { slot: idx + 1, cy: sum / cl.length };
-  });
-  // slot 校准：每簇在其 cy 带内找 [a-b节] 模式，按节数映射
-  rows.forEach(function (r) {
+  return clusterAnchorCys(cys, function (cy) {
     var firsts = [];
     words.forEach(function (w) {
       var b = w.bbox || { x0: 0, x1: 0, y0: 0, y1: 0 };
-      if (Math.abs((b.y0 + b.y1) / 2 - r.cy) > 45) return;
+      if (Math.abs((b.y0 + b.y1) / 2 - cy) > 45) return;
       var m = String(w.text).match(/\[?\s*(\d+)\s*[-~～]\s*(\d+)\s*节/);
       if (m) firsts.push(+m[1]);
     });
-    if (!firsts.length) return;
+    if (!firsts.length) return 0;
     firsts.sort(function (a, b) { return a - b; });
     var f = firsts[Math.floor(firsts.length / 2)];
-    var mapped = f === 1 ? 1 : f === 3 ? 2 : f === 5 ? 3 : f === 7 ? 4 : f === 9 ? 5 : 0;
-    if (mapped) r.slot = mapped;
+    return f === 1 ? 1 : f === 3 ? 2 : f === 5 ? 3 : f === 7 ? 4 : f === 9 ? 5 : 0;
   });
-  // 校准后 slot 须严格递增，否则退回按簇顺序
-  for (var i = 1; i < rows.length; i++) {
-    if (rows[i].slot <= rows[i - 1].slot) {
-      rows.forEach(function (r, j) { r.slot = j + 1; });
-      break;
-    }
-  }
-  return rows;
 }
 /* 一维切分（主规则）：已排序的 cy，相邻间隔超过中位间隔 2 倍处切。中位间隔为 0 时
    （同行锚点 cy 完全相同）阈值为 0，任意正间隔都切——同行不切、跨行必切，仍然正确。 */
