@@ -1,5 +1,7 @@
 # 漯食通 · Luoshitong
 
+<p align="center"><img src="assets/naiwa.webp" width="180" alt="奶娃"></p>
+
 漯河食品工程职业大学学生自做的开源校园助手：**课表、作业、成绩、快递、电费洗衣，一个手机页面全搞定。**
 
 无广告，不收集数据，不用注册登录。所有数据只存在你自己手机的浏览器里（localStorage），换手机前导出备份 JSON 就行。

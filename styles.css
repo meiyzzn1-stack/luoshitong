@@ -33,7 +33,12 @@ code { background: #f6ece0; padding: 1px 5px; border-radius: 5px; font-size: 13p
   background: linear-gradient(135deg, #e86a17, #f2a93b);
   color: #fff;
   padding: 18px 16px 16px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
 }
+.brand-logo { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; background: #fff; flex-shrink: 0; border: 2px solid rgba(255,255,255,.65); }
+.brand-text { min-width: 0; }
 .brand { font-size: 26px; font-weight: 800; letter-spacing: 2px; }
 .brand-sub { font-size: 12px; opacity: .92; margin-top: 2px; }
 .brand-date { font-size: 13px; margin-top: 8px; background: rgba(255,255,255,.18); display: inline-block; padding: 3px 10px; border-radius: 20px; }
