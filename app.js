@@ -357,7 +357,7 @@ function renderGrades() {
 
 /* ---------- 快递 ---------- */
 function renderParcels() {
-  var host = $('#view-life');
+  var host = $('#view-parcels');
   var old = $('#parcel-list');
   if (old) old.remove();
   var card = document.createElement('div');
@@ -382,7 +382,7 @@ function renderParcels() {
     }).join('');
   }
   card.innerHTML = html;
-  host.insertBefore(card, host.children[1]);
+  host.appendChild(card);
   $('#parcel-form').addEventListener('submit', function (e) {
     e.preventDefault();
     var code = $('#parcel-code').value.trim();
@@ -746,15 +746,28 @@ function enterLaundry() {
 function renderAll() {
   renderToday(); renderSchedule(); renderHomework(); renderGrades(); renderParcels(); renderPower(); renderWash();
 }
+/* 板块结构（方案 B）：底部导航 4 个——今日 / 学习 / 生活 / 我的；
+   子视图归属：课表·作业·成绩属学习；洗衣·快递·电费属生活；
+   导入·关于·数据备份属我的。导航高亮跟所属 hub 走。 */
+var HUB_OF = {
+  today: 'today', study: 'study', life: 'life', mine: 'mine',
+  schedule: 'study', homework: 'study', grades: 'study',
+  laundry: 'life', parcels: 'life', electricity: 'life',
+  import: 'mine', about: 'mine', data: 'mine'
+};
 function switchView(name) {
   $$('.view').forEach(function (v) { v.classList.toggle('active', v.id === 'view-' + name); });
-  $$('#tabbar button').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-view') === name); });
+  var hub = HUB_OF[name] || name;
+  $$('#tabbar button').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-view') === hub); });
   if (name === 'today') renderToday();
   if (name === 'schedule') renderSchedule();
+  if (name === 'homework') renderHomework();
+  if (name === 'grades') renderGrades();
   if (name === 'import') renderImport();
+  if (name === 'parcels') renderParcels();
+  if (name === 'electricity') { renderPower(); renderWash(); }
   if (name === 'laundry') enterLaundry();
   else stopLaundryTimer(); // 离开洗衣页停掉 60 秒自动刷新
-  if (name === 'life') { renderPower(); renderWash(); }
   window.scrollTo(0, 0);
 }
 
@@ -769,6 +782,12 @@ function fillCourseSelects() {
 function bindEvents() {
   $$('#tabbar button').forEach(function (b) {
     b.addEventListener('click', function () { switchView(b.getAttribute('data-view')); });
+  });
+  $$('[data-goto]').forEach(function (el) {
+    el.addEventListener('click', function () { switchView(el.getAttribute('data-goto')); });
+  });
+  $$('[data-back]').forEach(function (b) {
+    b.addEventListener('click', function () { switchView(b.getAttribute('data-back')); });
   });
   $('#week-prev').addEventListener('click', function () { if (viewWeek > 1) { viewWeek--; renderSchedule(); } });
   $('#week-next').addEventListener('click', function () { if (viewWeek < 20) { viewWeek++; renderSchedule(); } });
