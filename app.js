@@ -1,4 +1,4 @@
-/* 漯食通 v2.4.1 · 纯前端，无后端，数据只存 localStorage；多班级 + 图片/手动/Excel 三种课表导入 + 创作者中心/建议反馈/打赏 */
+/* 漯食通 v2.4.2 · 纯前端，无后端，数据只存 localStorage；多班级 + 图片/手动/Excel 三种课表导入 + 创作者中心/建议反馈/打赏 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -1312,7 +1312,9 @@ function handleImageFile(file) {
 
 /* OCR 结果解析：尽力而为，一定会错，靠核对列表兜底。
    思路：用词级坐标框定位「星期一..日」表头定列、左侧「一..五」定行，
-   再把词按格子归组；每格按「课程名 / 教师 [周次][时段] / 教室」的格式拆。 */
+   再把词按格子归组；每格按「课程名 / 教师 [周次][时段] / 教室」的格式拆。
+   容错（v2.4.2）：表头认劈认错时放宽匹配，认出 ≥3 个就插值补齐 7 列；行号认出 ≥2 个
+   就插值补齐 5 行；少于这个数仍按原逻辑返回空。 */
 function parseOcrResult(data) {
   var words = (data.words || []).filter(function (w) { return w.text && String(w.text).trim(); });
   var courses = [], unparsed = [];
@@ -1335,22 +1337,79 @@ function parseOcrResult(data) {
   }
   return { courses: courses, unparsed: unparsed };
 }
+/* 表头检测：先精确匹配「星期X」，再放宽接受含「星期」＋一二三四五六日任一字的词
+   （如「星期四|」「|星期六」，Tesseract 常把表头认劈、认错）；认出 ≥3 个就用相邻表头的中位
+   横向间距外推补齐缺失列，凑满 7 列；认出少于 3 个仍返回空（原逻辑）。 */
 function detectOcrColumns(words) {
+  var order = ['一', '二', '三', '四', '五', '六', '日'];
   var map = {};
   words.forEach(function (w) {
     var m = String(w.text).match(/^星期([一二三四五六日])$/);
     if (m && !map[m[1]]) map[m[1]] = w;
   });
-  var order = ['一', '二', '三', '四', '五', '六', '日'];
-  var cols = [];
+  words.forEach(function (w) {
+    var t = String(w.text);
+    if (!/星期/.test(t)) return;
+    var m = t.match(/星期[^一二三四五六日]*([一二三四五六日])/);
+    if (m && !map[m[1]]) map[m[1]] = w;
+  });
+  // 第三遍：拆分形式——“星期”与紧邻其后的单字 weekday（如“星期”+“四”）配对。
+  // Tesseract 常把“星期四”拆成两个词；只认同基线、右侧相邻的单字，不会误伤课程文字。
+  words.forEach(function (w) {
+    if (String(w.text) !== '星期') return;
+    var b = w.bbox || { x0: 0, x1: 0, y0: 0, y1: 0 };
+    var wcy = (b.y0 + b.y1) / 2, wh = Math.max(b.y1 - b.y0, 1);
+    var best = null, bestD = 1e9;
+    words.forEach(function (w2) {
+      var t2 = String(w2.text).trim();
+      if (!/^[一二三四五六日]$/.test(t2)) return;
+      var b2 = w2.bbox || { x0: 0, x1: 0, y0: 0, y1: 0 };
+      if (Math.abs((b2.y0 + b2.y1) / 2 - wcy) > Math.max(10, wh * 0.6)) return;
+      var gap = b2.x0 - b.x1;
+      if (gap < -4 || gap > wh * 1.5) return;
+      if (Math.abs(gap) < bestD) { bestD = Math.abs(gap); best = { ch: t2, b2: b2 }; }
+    });
+    if (best && !map[best.ch]) {
+      map[best.ch] = { text: '星期' + best.ch, bbox: { x0: b.x0, x1: best.b2.x1, y0: Math.min(b.y0, best.b2.y0), y1: Math.max(b.y1, best.b2.y1) } };
+    }
+  });
+  var found = [];
   order.forEach(function (n, i) {
     if (map[n]) {
       var b = map[n].bbox || { x0: 0, x1: 0, y0: 0, y1: 0 };
-      cols.push({ weekday: i + 1, x0: b.x0, x1: b.x1, cx: (b.x0 + b.x1) / 2, cy: (b.y0 + b.y1) / 2 });
+      found.push({ weekday: i + 1, x0: b.x0, x1: b.x1, cx: (b.x0 + b.x1) / 2, cy: (b.y0 + b.y1) / 2, w: Math.max(b.x1 - b.x0, 1) });
     }
   });
+  if (found.length < 3) return [];
+  if (found.length === 7) return found;
+  var gaps = [];
+  for (var i = 1; i < found.length; i++) {
+    var d = found[i].weekday - found[i - 1].weekday;
+    if (d > 0) gaps.push((found[i].cx - found[i - 1].cx) / d);
+  }
+  gaps.sort(function (a, b) { return a - b; });
+  var step = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 0;
+  if (!(step > 0)) return [];
+  var cys = found.map(function (c) { return c.cy; }).sort(function (a, b) { return a - b; });
+  var cyMid = cys[Math.floor(cys.length / 2)];
+  var ws = found.map(function (c) { return c.w; }).sort(function (a, b) { return a - b; });
+  var wMid = ws[Math.floor(ws.length / 2)];
+  var cols = found.slice();
+  order.forEach(function (n, i) {
+    var wd = i + 1, has = false;
+    cols.forEach(function (c) { if (c.weekday === wd) has = true; });
+    if (has) return;
+    var anchor = null, bestD = 1e9;
+    found.forEach(function (c) { var dd = Math.abs(c.weekday - wd); if (dd < bestD) { bestD = dd; anchor = c; } });
+    if (!anchor) return;
+    var cx = anchor.cx + step * (wd - anchor.weekday);
+    cols.push({ weekday: wd, x0: cx - wMid / 2, x1: cx + wMid / 2, cx: cx, cy: cyMid });
+  });
+  cols.sort(function (a, b) { return a.weekday - b.weekday; });
   return cols.length === 7 ? cols : [];
 }
+/* 行检测：左侧「一..五」（含「第X」写法）认出 ≥2 个就用中位纵向间距外推补齐其余行，
+   凑满 5 行；认出少于 2 个仍返回空（原逻辑）。 */
 function detectOcrRows(words, cols) {
   if (!cols.length) return [];
   var firstX = cols[0].x0;
@@ -1365,11 +1424,32 @@ function detectOcrRows(words, cols) {
     if (m2 && found[m2[1]] == null) found[m2[1]] = (b.y0 + b.y1) / 2;
   });
   var order = ['一', '二', '三', '四', '五'];
-  var rows = [];
+  var known = [];
   order.forEach(function (n, i) {
-    if (found[n] != null) rows.push({ slot: i + 1, cy: found[n] });
+    if (found[n] != null) known.push({ slot: i + 1, cy: found[n] });
   });
-  return rows.length >= 2 ? rows : [];
+  if (known.length < 2) return [];
+  if (known.length === 5) return known;
+  var gaps = [];
+  for (var i = 1; i < known.length; i++) {
+    var d = known[i].slot - known[i - 1].slot;
+    if (d > 0) gaps.push((known[i].cy - known[i - 1].cy) / d);
+  }
+  gaps.sort(function (a, b) { return a - b; });
+  var step = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 0;
+  if (!(step > 0)) return [];
+  var rows = known.slice();
+  order.forEach(function (n, i) {
+    var sl = i + 1, has = false;
+    rows.forEach(function (r) { if (r.slot === sl) has = true; });
+    if (has) return;
+    var anchor = null, bestD = 1e9;
+    known.forEach(function (r) { var dd = Math.abs(r.slot - sl); if (dd < bestD) { bestD = dd; anchor = r; } });
+    if (!anchor) return;
+    rows.push({ slot: sl, cy: anchor.cy + step * (sl - anchor.slot) });
+  });
+  rows.sort(function (a, b) { return a.slot - b.slot; });
+  return rows.length === 5 ? rows : [];
 }
 function groupOcrWords(words, cols, rows) {
   var headerCy = Math.min.apply(null, cols.map(function (c) { return c.cy; }));
@@ -1385,13 +1465,18 @@ function groupOcrWords(words, cols, rows) {
     if (/^星期[一二三四五六日]$/.test(t)) return; // 表头
     if (cy < headerCy - 10) return; // 表头以上的标题行
     if (b.x1 <= cols[0].x0 && /^[一二三四五]$/.test(t)) return; // 行标
-    var col = null;
-    cols.forEach(function (c) { if (cx >= c.x0 - colTol && cx <= c.x1 + colTol) col = c; });
+    /* 列归属：落在多个列扩展范围的重叠区时取中心最近的列（原逻辑是“最后一个匹配的列
+       胜出”，会把格子右沿的词错分到下一列，如 '(I)' 飘到周二格、'单周][3-4节]' 飘到周日格）。 */
+    var col = null, bestD = 1e9;
+    cols.forEach(function (c) {
+      if (cx >= c.x0 - colTol && cx <= c.x1 + colTol) {
+        var d = Math.abs(cx - c.cx);
+        if (d < bestD) { bestD = d; col = c; }
+      }
+    });
     if (!col) {
-      var best = null, bestD = 1e9;
-      cols.forEach(function (c) { var d = Math.abs(cx - c.cx); if (d < bestD) { bestD = d; best = c; } });
-      if (!best || bestD > colTol) return;
-      col = best;
+      cols.forEach(function (c) { var d = Math.abs(cx - c.cx); if (d < bestD) { bestD = d; col = c; } });
+      if (!col || bestD > colTol) return;
     }
     var row = null, bestD2 = 1e9;
     rows.forEach(function (r) { var d = Math.abs(cy - r.cy); if (d < bestD2) { bestD2 = d; row = r; } });
@@ -1441,7 +1526,11 @@ function parseOcrCell(text, weekday, slotFromRow) {
   var room = '';
   lines.forEach(function (ln) { if (!room && /[A-Z]\d/.test(ln)) room = ln; });
   var clean = lines.filter(function (ln) { return !/[A-Z]\d/.test(ln); }).map(function (ln) {
-    return ln.replace(/\[?[^\]]*周[^\]]*\]?/g, '').replace(/\[?[^\]]*节[^\]]*\]?/g, '').trim();
+    /* 只清方括号段和裸写的周次/节次，别贪到前面的教师名。
+       旧正则 /\[?[^\]]*周/ 会从行首一路吃到“周”，把同行的教师名也清掉
+       （教师和周次在同一行是常态），导致解析出的课全没教师。
+       末尾再清残留的孤括号（如被截断的 “[18-19周” 清完剩的 “[”）。 */
+    return ln.replace(/\[[^\]]*\]/g, '').replace(/\d+\s*[-~～]\s*\d+\s*周/g, '').replace(/\d+\s*[-~～]\s*\d+\s*节/g, '').replace(/[（(]单周[）)]|[（(]双周[）)]|单周|双周/g, '').replace(/[\[\]]/g, '').trim();
   }).filter(Boolean);
   var name = clean[0] || '';
   var teacher = '';
