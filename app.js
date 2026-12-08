@@ -1,4 +1,4 @@
-/* 漯食通 v2.5.7 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
+/* 漯食通 v2.5.8 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -1001,7 +1001,7 @@ var QZXY_VERSION = '6.5.28';
 var QZXY_CONFIG_KEYS = 'module_list,advertise_type,question_list,service_phone_list,banner_list_app,activity_list_app,aliCard_popup_config';
 var CDN_QZXY_MD5 = 'https://cdn.jsdelivr.net/npm/blueimp-md5@2.19.0/js/md5.min.js';
 var CDN_QZXY_MD5_BACKUP = 'https://cdn.bootcdn.net/ajax/libs/blueimp-md5/2.19.0/js/md5.min.js';
-var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.5.7';
+var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.5.8';
 var QZXY_SESSION_KEY = 'luoshitong_qzxy_session';
 var QZXY_DEVICES_KEY = 'luoshitong_qzxy_devices';
 var QZXY_REFRESH_MS = 30000;
@@ -2017,8 +2017,8 @@ var CDN_XLSX = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
    起因：手机上 cdn.jsdelivr.net 主脚本直接加载失败，整条识别链就断了。 */
 var TESS_RUNTIME_SOURCES = [
   {
-    script: 'assets/tesseract.min.js?v=2.5.7',
-    workerPath: 'assets/tesseract-worker.min.js?v=2.5.7'
+    script: 'assets/tesseract.min.js?v=2.5.8',
+    workerPath: 'assets/tesseract-worker.min.js?v=2.5.8'
   },
   {
     script: 'https://fastly.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
@@ -2516,7 +2516,7 @@ function buildOcrDebugData(data, image, parsed) {
   return {
     format: 'luoshitong-ocr-debug',
     schemaVersion: 1,
-    appVersion: '2.5.7',
+    appVersion: '2.5.8',
     exportedAt: new Date().toISOString(),
     language: 'chi_sim+eng',
     image: {
@@ -2760,7 +2760,22 @@ function parseOcrResult(data) {
         courses.forEach(function (c) { if (c.name === parsed.name && c.weekday === parsed.weekday && c.slot === parsed.slot) dup = true; });
         if (!dup) courses.push(parsed);
       } else if (cells[key].replace(/\s+/g, '').length > 1) {
-        unparsed.push({ weekday: +parts[0], row: +parts[1], text: cells[key].replace(/\n/g, ' / ') });
+        // 像课程格但没解析出来的（名字认碎等）：在正确位置放一行“待确认课程”占位，
+        // 带上能抠出的周次/教室，用户改个名字就行；已知班级时纠错层会按位置填好（v2.5.8）。
+        var cellText = cells[key];
+        var nameCjk = (cellText.match(/[\u4e00-\u9fa5]/g) || [])
+          .filter(function (ch) { return '周节单双本'.indexOf(ch) < 0; }).length;
+        var pw = extractOcrWeeks(cellText);
+        var roomM = cellText.replace(/\s+/g, '').match(/[A-Za-z]\d-\d{3}|M\d{3}/);
+        if (nameCjk >= 4 || (nameCjk >= 2 && ((pw && pw.length) || roomM))) {
+          courses.push(makeImportRow({
+            name: '待确认课程', teacher: '', room: roomM ? roomM[0].toUpperCase() : '',
+            weekday: +parts[0], slot: +parts[1],
+            weeksText: pw && pw.length ? weeksLabelOf(pw) : ''
+          }));
+        } else {
+          unparsed.push({ weekday: +parts[0], row: +parts[1], text: cellText.replace(/\n/g, ' / ') });
+        }
       }
     });
     /* 同一门课在一周内可能重复出现，OCR 往往只在其中一格认出了老师。
@@ -3916,9 +3931,10 @@ function correctOcrCourses(courses, rawCells, dict, opts) {
           if (p.classId === knownClassId && p.weekday === c.weekday && p.slot === c.slot && atPos.indexOf(e) < 0) atPos.push(e);
         });
       });
-      if (atPos.length === 1 && (!adopted || adopted.name !== atPos[0].name)) {
+      if (atPos.length === 1 && adopted !== atPos[0]) {
+        // 位置词条优先于同名兄弟词条（同一门课不同时段周次可能不同，如高数单周/全周）
         adopted = atPos[0]; tier = 2; partialPool = null;
-      } else if (atPos.length === 1 && adopted && adopted.name === atPos[0].name) {
+      } else if (atPos.length === 1 && adopted === atPos[0]) {
         tier = 2; // 位置与认领一致：位置确认，周次/教室按词典为准
       }
     }
@@ -3930,15 +3946,19 @@ function correctOcrCourses(courses, rawCells, dict, opts) {
       if (ref.room) {
         var parsedRoom = normRoomCode(c.room);
         var refShort = normRoomCode(ref.room);
-        // 只保留“更详细”的解析教室（如 M201VBSE 比 M201 详细）；截断的（如 K3-）按词典补全（v2.5.7）
-        var keepParsed = parsedRoom && (parsedRoom === refShort || parsedRoom.indexOf(refShort) === 0);
+        // 只保留“更详细”的解析教室（如 M201VBSE 比 M201 详细）；截断的（如 K3-）按词典补全（v2.5.7）。
+        // 非已知班级时，解析出的干净教室号（如 K1-505）不被词典覆盖——邻班同课不同教室很常见（v2.5.8）。
+        var keepParsed = parsedRoom && (parsedRoom === refShort || parsedRoom.indexOf(refShort) === 0 ||
+          (!force && /^[A-Z]\d{3,4}$/.test(parsedRoom)));
         if (!keepParsed && parsedRoom !== refShort) { fields.push('room'); c.room = ref.room; }
       }
       if (ref.weeks && ref.weeks.length) {
         var ocrW = extractOcrWeeks(raw);
         if ((!ocrW || !ocrW.length) && c.weeks && c.weeks.length) ocrW = c.weeks.slice();
-        // Tier 2 位置为准时周次无条件采纳词典（解析周次可能被节次污染，如 5-19 认成 5-6）
-        var weeksOk = force || !ocrW || !ocrW.length || jaccardWeeks(ocrW, ref.weeks) >= 0.4;
+        // Tier 2 位置为准时周次无条件采纳词典（解析周次可能被节次污染，如 5-19 认成 5-6）。
+        // 非已知班级时，图上认出的周次优先；只有解析周次与词典几乎不重叠
+        // （多半被节次污染，如 5-19 认成 5-6）时才用词典周次（v2.5.8）。
+        var weeksOk = force || !ocrW || !ocrW.length || jaccardWeeks(ocrW, ref.weeks) < 0.2;
         if (weeksOk && JSON.stringify(sortedWeeks(c.weeks)) !== JSON.stringify(sortedWeeks(ref.weeks))) {
           fields.push('weeks');
           c.weeks = ref.weeks.slice();
