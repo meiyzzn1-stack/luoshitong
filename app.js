@@ -1,4 +1,4 @@
-/* 漯食通 v2.5.3 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
+/* 漯食通 v2.5.4 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -10,6 +10,7 @@ var DB = null;
 var viewWeek = null;    // 课表当前查看的周次
 var currentWeek = null;
 var CLASSES = [];       // 仓库里的班级 (data/classes.json)
+var ONBOARDING_CATALOG = { classCount: 20, grade: '2026级', colleges: [] };
 var LOCAL_CLASSES = []; // 本地导入的班级 [{id, name, data}]
 var currentClassId = null;
 var classLoadFailed = false; // 已选的班课表文件加载失败时为 true（这时才显示加载失败提示）
@@ -129,9 +130,12 @@ var onboardingState = { step: 1, college: '', major: '', classId: '' };
 
 function onboardingClassMeta(cls) {
   var meta = (cls && cls.data && cls.data.meta) || {};
+  var name = cls.name || meta.className || cls.id;
+  var parsedNo = String(name).match(/(\d+)\s*班\s*$/);
   return {
     id: cls.id,
-    name: cls.name || meta.className || cls.id,
+    name: name,
+    classNo: +cls.classNo || (parsedNo ? +parsedNo[1] : 0),
     college: cls.college || meta.college || '其他学院',
     major: cls.major || meta.major || '其他专业',
     grade: cls.grade || meta.grade || ''
@@ -152,17 +156,44 @@ function uniqueOnboardingValues(list) {
   return out;
 }
 function onboardingColleges() {
-  return uniqueOnboardingValues(onboardingEntries().map(function (c) { return c.college; }));
+  var fromCatalog = (ONBOARDING_CATALOG.colleges || []).map(function (c) { return c.name; });
+  return uniqueOnboardingValues(fromCatalog.concat(onboardingEntries().map(function (c) { return c.college; })));
 }
 function onboardingMajorsFor(college) {
-  return uniqueOnboardingValues(onboardingEntries().filter(function (c) {
+  var catalogCollege = (ONBOARDING_CATALOG.colleges || []).filter(function (c) { return c.name === college; })[0];
+  var catalogMajors = catalogCollege && Array.isArray(catalogCollege.majors) ? catalogCollege.majors : [];
+  return uniqueOnboardingValues(catalogMajors.concat(onboardingEntries().filter(function (c) {
     return c.college === college;
-  }).map(function (c) { return c.major; }));
+  }).map(function (c) { return c.major; })));
 }
 function onboardingClassesFor(college, major) {
-  return onboardingEntries().filter(function (c) {
+  var actual = onboardingEntries().filter(function (c) {
     return c.college === college && c.major === major;
   });
+  var count = Math.max(1, +ONBOARDING_CATALOG.classCount || 20);
+  var grade = ONBOARDING_CATALOG.grade || '2026级';
+  var used = {};
+  var out = [];
+  for (var n = 1; n <= count; n++) {
+    var found = null;
+    actual.forEach(function (c) {
+      if (!found && (+c.classNo === n || new RegExp(String(n) + '\\s*班$').test(String(c.name)))) found = c;
+    });
+    if (found) used[found.id] = true;
+    out.push({
+      id: found ? found.id : ('catalog:' + college + '|' + major + '|' + n),
+      name: found ? found.name : (grade + major + n + '班'),
+      classNo: n,
+      college: college,
+      major: major,
+      grade: grade,
+      available: !!found
+    });
+  }
+  actual.forEach(function (c) {
+    if (!used[c.id]) out.push({ id: c.id, name: c.name, classNo: c.classNo || 0, college: c.college, major: c.major, grade: c.grade, available: true });
+  });
+  return out;
 }
 function readOnboardingRecord() {
   try {
@@ -186,7 +217,9 @@ function setOnboardingStep(step) {
 }
 function onboardingChosenClass() {
   var found = null;
-  onboardingEntries().forEach(function (c) { if (c.id === onboardingState.classId) found = c; });
+  onboardingClassesFor(onboardingState.college, onboardingState.major).forEach(function (c) {
+    if (c.id === onboardingState.classId) found = c;
+  });
   return found;
 }
 function renderOnboarding() {
@@ -203,10 +236,13 @@ function renderOnboarding() {
   var html = '';
   if (step === 1) {
     onboardingColleges().forEach(function (college) {
-      var count = onboardingEntries().filter(function (c) { return c.college === college; }).length;
+      var count = 0;
+      onboardingMajorsFor(college).forEach(function (major) {
+        count += onboardingClassesFor(college, major).length;
+      });
       html += '<button class="onboarding-option' + (onboardingState.college === college ? ' selected' : '') +
         '" type="button" data-onb-college="' + esc(college) + '"><strong>' + esc(college) +
-        '</strong><small>' + count + ' 个可用班级</small></button>';
+        '</strong><small>' + count + ' 个可选班级</small></button>';
     });
   } else if (step === 2) {
     onboardingMajorsFor(onboardingState.college).forEach(function (major) {
@@ -248,6 +284,13 @@ function dismissOnboarding(skipped) {
   if (overlay) overlay.hidden = true;
   if (skipped || !chosen) {
     renderToday();
+    return;
+  }
+  if (!chosen.available || !findClass(chosen.id)) {
+    var input = $('#import-class-name');
+    if (input) input.value = chosen.name;
+    switchView('import');
+    alert('已选择「' + chosen.name + '」。这个班还没有课表，请用图片/Excel 导入或手动录入。');
     return;
   }
   loadClass(chosen.id).then(function () {
@@ -958,6 +1001,7 @@ var QZXY_VERSION = '6.5.28';
 var QZXY_CONFIG_KEYS = 'module_list,advertise_type,question_list,service_phone_list,banner_list_app,activity_list_app,aliCard_popup_config';
 var CDN_QZXY_MD5 = 'https://cdn.jsdelivr.net/npm/blueimp-md5@2.19.0/js/md5.min.js';
 var CDN_QZXY_MD5_BACKUP = 'https://cdn.bootcdn.net/ajax/libs/blueimp-md5/2.19.0/js/md5.min.js';
+var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.5.4';
 var QZXY_SESSION_KEY = 'luoshitong_qzxy_session';
 var QZXY_DEVICES_KEY = 'luoshitong_qzxy_devices';
 var QZXY_REFRESH_MS = 30000;
@@ -1535,17 +1579,88 @@ function qzxyClearDevices() {
 }
 function decodeQzxyQrFile(file) {
   if (!file) return Promise.resolve('');
-  if ('BarcodeDetector' in window) {
+  function nativeDetect() {
+    if (!('BarcodeDetector' in window) || typeof createImageBitmap !== 'function') return Promise.resolve('');
     return createImageBitmap(file).then(function (bitmap) {
-      var detector = new BarcodeDetector({ formats: ['qr_code'] });
+      var detector;
+      try { detector = new BarcodeDetector({ formats: ['qr_code'] }); }
+      catch (e) { if (bitmap.close) bitmap.close(); return ''; }
       return detector.detect(bitmap).then(function (codes) {
         if (bitmap.close) bitmap.close();
-        return codes && codes.length ? codes[0].rawValue : '';
+        return codes && codes.length ? String(codes[0].rawValue || '') : '';
       });
+    }).catch(function () { return ''; });
+  }
+  var imagePromise = null;
+  function loadImage() {
+    if (imagePromise) return imagePromise;
+    imagePromise = new Promise(function (resolve, reject) {
+      var img = new Image();
+      var url = URL.createObjectURL(file);
+      img.onload = function () { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('照片读取失败')); };
+      img.src = url;
+    });
+    return imagePromise;
+  }
+  function drawQr(maxSide, binarize) {
+    return loadImage().then(function (img) {
+      var sourceW = img.naturalWidth || img.width;
+      var sourceH = img.naturalHeight || img.height;
+      if (!sourceW || !sourceH) throw new Error('照片尺寸无效');
+      var largest = Math.max(sourceW, sourceH);
+      var scale = largest > maxSide ? maxSide / largest : (largest < 700 ? Math.min(2.5, 1200 / largest) : 1);
+      var w = Math.max(1, Math.round(sourceW * scale));
+      var h = Math.max(1, Math.round(sourceH * scale));
+      var canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      var ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) throw new Error('浏览器无法读取照片像素');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      var imageData = ctx.getImageData(0, 0, w, h);
+      if (binarize) {
+        var pixels = imageData.data;
+        for (var i = 0; i < pixels.length; i += 4) {
+          var gray = pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114;
+          var bit = gray > 150 ? 255 : 0;
+          pixels[i] = pixels[i + 1] = pixels[i + 2] = bit;
+        }
+      }
+      return canvas;
     });
   }
-  qzxySetStatus('#qzxy-device-status', '当前浏览器不支持直接扫码，请把二维码原文粘贴到输入框。', true);
-  return Promise.resolve('');
+  return nativeDetect().then(function (nativeValue) {
+    if (nativeValue) return nativeValue;
+    return loadQzxyQrLibrary().then(function () {
+      var sizes = [1600, 2200];
+      var attempt = function (si, mode) {
+        if (si >= sizes.length) return '';
+        return drawQr(sizes[si], mode === 1).then(function (canvas) {
+          var ctx = canvas.getContext('2d', { willReadFrequently: true });
+          var imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          var code = jsQR(imageData.data, imageData.width, imageData.height, {
+            inversionAttempts: 'attemptBoth'
+          });
+          if (code && code.data) return String(code.data);
+          if (mode === 0) return attempt(si, 1);
+          return attempt(si + 1, 0);
+        });
+      };
+      return attempt(0, 0);
+    });
+  }).then(function (value) {
+    if (!value) throw new Error('照片里没有识别到清晰二维码，请靠近二维码重拍，或粘贴二维码原文');
+    return value;
+  });
+}
+function loadQzxyQrLibrary() {
+  if (typeof jsQR === 'function') return Promise.resolve();
+  return loadScript(QZXY_QR_ASSET).then(function () {
+    if (typeof jsQR !== 'function') throw new Error('二维码识别库加载失败');
+  });
 }
 function startQzxyTimer() {
   stopQzxyTimer();
@@ -2317,7 +2432,7 @@ function buildOcrDebugData(data, image, parsed) {
   return {
     format: 'luoshitong-ocr-debug',
     schemaVersion: 1,
-    appVersion: '2.5.3',
+    appVersion: '2.5.4',
     exportedAt: new Date().toISOString(),
     language: 'chi_sim+eng',
     image: {
@@ -3956,6 +4071,21 @@ function renderImport() {
 }
 
 /* ---------- 启动 ---------- */
+function loadOnboardingCatalog() {
+  return fetch('data/onboarding.json', { cache: 'no-store' })
+    .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+    .then(function (data) {
+      if (!data || !Array.isArray(data.colleges)) throw new Error('invalid catalog');
+      ONBOARDING_CATALOG = {
+        classCount: Math.max(1, +data.classCount || 20),
+        grade: data.grade || '2026级',
+        colleges: data.colleges
+      };
+    })
+    .catch(function () {
+      ONBOARDING_CATALOG = { classCount: 20, grade: '2026级', colleges: [] };
+    });
+}
 function init() {
   updateHeaderDate();
   viewWeek = currentWeek;
@@ -3963,13 +4093,24 @@ function init() {
   loadLocalClasses();
   bindEvents();
   setInterval(renderToday, 60000); // 每分钟刷新今日倒计时（无班级时只刷新欢迎卡）
-  fetch('data/classes.json')
-    .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
-    .then(function (data) { CLASSES = (data && data.classes) || []; })
-    .catch(function () {
-      // classes.json 读不到时只用来解析「已保存」的班级 id，不再给新访客自动选班
-      CLASSES = [{ id: '2026-dianshang-2', name: '2026级电子商务本科2班', file: 'timetable-2026-dianshang-2.json' }];
-    })
+  Promise.all([
+    fetch('data/classes.json', { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+      .then(function (data) { CLASSES = (data && data.classes) || []; })
+      .catch(function () {
+        // classes.json 读不到时只用来解析「已保存」的班级 id，不再给新访客自动选班
+        CLASSES = [{
+          id: '2026-dianshang-2',
+          name: '2026级电子商务本科2班',
+          file: 'timetable-2026-dianshang-2.json',
+          college: '经济管理学院',
+          major: '电子商务（本科）',
+          grade: '2026级',
+          classNo: 2
+        }];
+      }),
+    loadOnboardingCatalog()
+  ])
     .then(function () {
       renderClassSelect();
       var saved = null;
