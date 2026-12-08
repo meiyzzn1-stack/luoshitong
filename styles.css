@@ -1,4 +1,4 @@
-/* 漯食通 v2.6.5 · 移动优先 · Quiet Campus */
+/* 漯食通 v2.6.6 · 移动优先 · Quiet Campus */
 :root {
   --accent: #e86a17;
   --accent-dark: #c85a10;
@@ -411,8 +411,16 @@ code { background: #ededf0; color: #47474c; border-radius: 6px; }
   line-height: 1.2;
   letter-spacing: .01em;
 }
-.brand-side { margin-left: auto; gap: 7px; }
-.brand-side { position: relative; }
+.brand-side {
+  margin-left: 0;
+  gap: 7px;
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  right: 18px;
+  z-index: 80;
+  transition: transform .16s var(--ease);
+  touch-action: none;
+}
 .brand-logo {
   width: 34px;
   height: 34px;
@@ -421,6 +429,8 @@ code { background: #ededf0; color: #47474c; border-radius: 6px; }
   object-fit: cover;
   background: #fff;
   box-shadow: 0 5px 16px rgba(29, 29, 31, .08);
+  transform-origin: 50% 42%;
+  animation: mascotBlink 5.4s ease-in-out infinite;
 }
 .brand-try {
   padding: 4px 8px;
@@ -432,7 +442,15 @@ code { background: #ededf0; color: #47474c; border-radius: 6px; }
   font-weight: 600;
 }
 .brand-side:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 14px; }
-.brand-side.laugh .brand-logo { animation: mascotLaugh .65s cubic-bezier(.2,.8,.2,1); }
+.brand-side.dragging .brand-logo { animation: none; }
+.brand-side.poked .brand-logo { animation: mascotPoke .5s cubic-bezier(.2,.8,.2,1); }
+.brand-side.laugh-big .brand-logo { animation: mascotLaughBig 3.6s cubic-bezier(.2,.8,.2,1) both; }
+.brand-side.lying .brand-logo { animation: none; transform: rotate(90deg) translateY(8px); }
+.brand-side.stand-up .brand-logo { animation: mascotStandUp .42s cubic-bezier(.2,.8,.2,1); }
+.brand-side.size-small .brand-logo { width: 28px; height: 28px; }
+.brand-side.size-large .brand-logo { width: 44px; height: 44px; }
+.brand-side.mascot-hidden { display: none; }
+.brand-side.fullscreen-hidden { visibility: hidden; }
 .mascot-laugh-burst {
   position: absolute;
   top: -20px;
@@ -447,20 +465,80 @@ code { background: #ededf0; color: #47474c; border-radius: 6px; }
   white-space: nowrap;
   box-shadow: 0 8px 20px rgba(24,27,33,.16);
   pointer-events: none;
-  animation: laughBurst 1s cubic-bezier(.2,.8,.2,1) both;
+  animation: laughBurst 1.4s cubic-bezier(.2,.8,.2,1) both;
 }
-@keyframes mascotLaugh {
+@keyframes mascotBlink {
+  0%, 91%, 100% { transform: scaleY(1); }
+  93% { transform: scaleY(.86); }
+  96% { transform: scaleY(1); }
+}
+@keyframes mascotPoke {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.12, .82) translateY(5px); }
+  70% { transform: scale(.94, 1.1) translateY(-3px); }
+  100% { transform: scale(1); }
+}
+@keyframes mascotLaughBig {
   0% { transform: scale(1) rotate(0); }
-  22% { transform: scale(1.18) rotate(-9deg) translateY(-7px); }
-  46% { transform: scale(.93) rotate(8deg); }
-  72% { transform: scale(1.12) rotate(-4deg) translateY(-3px); }
-  100% { transform: scale(1) rotate(0); }
+  12% { transform: scale(1.16) rotate(-9deg) translateY(-7px); }
+  24% { transform: scale(.94) rotate(8deg); }
+  36% { transform: scale(1.13) rotate(-5deg) translateY(-5px); }
+  52% { transform: scale(.96) rotate(7deg); }
+  70% { transform: scale(1.06) rotate(-3deg); }
+  85% { transform: rotate(78deg) translateY(6px) scale(1.02); }
+  100% { transform: rotate(90deg) translateY(8px); }
+}
+@keyframes mascotStandUp {
+  0% { transform: rotate(90deg) translateY(8px); }
+  100% { transform: rotate(0) translateY(0); }
 }
 @keyframes laughBurst {
   0% { opacity: 0; transform: translateY(8px) scale(.5); }
   20% { opacity: 1; transform: translateY(-8px) scale(1.1); }
   80% { opacity: 1; transform: translateY(-18px) scale(1); }
   100% { opacity: 0; transform: translateY(-24px) scale(.9); }
+}
+.mascot-menu {
+  position: fixed;
+  z-index: 200;
+  width: 172px;
+  padding: 5px;
+  border: 1px solid rgba(255,255,255,.18);
+  border-radius: 14px;
+  background: rgba(30,30,33,.96);
+  box-shadow: 0 16px 40px rgba(0,0,0,.28);
+  transform: scale(.96);
+  opacity: 0;
+  transition: transform .16s var(--ease), opacity .16s var(--ease);
+}
+.mascot-menu.open { transform: scale(1); opacity: 1; }
+.mascot-menu button {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: rgba(255,255,255,.9);
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+.mascot-menu button:active { background: rgba(255,255,255,.1); }
+.mascot-reveal {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  right: 18px;
+  z-index: 90;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 12px;
+  background: #fff;
+  color: var(--text);
+  font-size: 18px;
+  cursor: pointer;
+  box-shadow: 0 5px 16px rgba(29,29,31,.08);
 }
 .header-meta { display: flex; align-items: center; gap: 12px; margin-top: 9px; }
 .brand-date {

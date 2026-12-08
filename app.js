@@ -1,4 +1,4 @@
-/* 漯食通 v2.6.5 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
+/* 漯食通 v2.6.6 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -1165,7 +1165,7 @@ var QZXY_VERSION = '6.5.28';
 var QZXY_CONFIG_KEYS = 'module_list,advertise_type,question_list,service_phone_list,banner_list_app,activity_list_app,aliCard_popup_config';
 var CDN_QZXY_MD5 = 'https://cdn.jsdelivr.net/npm/blueimp-md5@2.19.0/js/md5.min.js';
 var CDN_QZXY_MD5_BACKUP = 'https://cdn.bootcdn.net/ajax/libs/blueimp-md5/2.19.0/js/md5.min.js';
-var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.6.5';
+var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.6.6';
 var QZXY_SESSION_KEY = 'luoshitong_qzxy_session';
 var QZXY_DEVICES_KEY = 'luoshitong_qzxy_devices';
 var QZXY_REFRESH_MS = 30000;
@@ -1913,16 +1913,73 @@ function buildFeedbackMailto() {
     '&body=' + encodeURIComponent(body);
 }
 
-/* ---------- 奶娃大笑：点按动画 + 短笑声，同时照常跳创作者中心 ---------- */
+/* ---------- 奶蛙桌宠交互（Web 适配） ---------- */
+var LS_MASCOT_KEY = 'luoshitong_mascot_v1';
 var mascotAudio = null;
-var mascotLaughTimer = null;
-function mascotPlayLaugh() {
+var mascotTapTimer = null;
+var mascotLastTapAt = 0;
+var mascotDrag = null;
+var mascotSettings = null;
+var mascotMenu = null;
+function mascotSide() { return $('#brand-side'); }
+function readMascotSettings() {
   try {
+    var raw = localStorage.getItem(LS_MASCOT_KEY);
+    if (raw) {
+      var obj = JSON.parse(raw);
+      if (obj && typeof obj === 'object') return obj;
+    }
+  } catch (e) { /* 损坏则重置 */ }
+  return { x: null, y: null, size: 'standard', sound: true, lying: false, hidden: false };
+}
+function saveMascotSettings() {
+  try { localStorage.setItem(LS_MASCOT_KEY, JSON.stringify(mascotSettings)); } catch (e) { /* 忽略 */ }
+}
+function applyMascotSettings() {
+  var side = mascotSide();
+  if (!side) return;
+  var s = mascotSettings;
+  if (s.x != null && s.y != null) {
+    side.classList.add('floating');
+    side.style.left = s.x + 'px';
+    side.style.top = s.y + 'px';
+    side.style.right = 'auto';
+  }
+  side.classList.toggle('size-small', s.size === 'small');
+  side.classList.toggle('size-large', s.size === 'large');
+  side.classList.toggle('lying', !!s.lying);
+  side.classList.toggle('mascot-hidden', !!s.hidden);
+  var reveal = $('.mascot-reveal');
+  if (reveal) reveal.hidden = !s.hidden;
+}
+function ensureMascotPosition() {
+  var side = mascotSide();
+  if (!side || mascotSettings.x != null) return;
+  var r = side.getBoundingClientRect();
+  mascotSettings.x = Math.round(r.left);
+  mascotSettings.y = Math.round(r.top);
+  saveMascotSettings();
+  applyMascotSettings();
+}
+function mascotBurst(text) {
+  var side = mascotSide();
+  if (!side) return;
+  var b = document.createElement('span');
+  b.className = 'mascot-laugh-burst';
+  b.textContent = text;
+  side.appendChild(b);
+  setTimeout(function () { if (b.parentNode) b.parentNode.removeChild(b); }, 1600);
+}
+function mascotPlayLaugh(long) {
+  try {
+    if (!mascotSettings || mascotSettings.sound === false) return;
     var Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
     if (!mascotAudio) mascotAudio = new Ctx();
     if (mascotAudio.state === 'suspended') mascotAudio.resume();
-    var bursts = [[0, 0.14, 240], [0.18, 0.14, 280], [0.38, 0.2, 330], [0.62, 0.16, 260]];
+    var bursts = long
+      ? [[0, .16, 250], [.2, .16, 290], [.42, .18, 340], [.66, .16, 290], [.88, .2, 370], [1.12, .16, 275], [1.34, .22, 410], [1.6, .18, 300], [1.84, .24, 440], [2.12, .18, 310]]
+      : [[0, .14, 240], [.18, .14, 280], [.38, .2, 330], [.62, .16, 260]];
     bursts.forEach(function (b) {
       var osc = mascotAudio.createOscillator();
       var gain = mascotAudio.createGain();
@@ -1932,29 +1989,163 @@ function mascotPlayLaugh() {
       gain.gain.setValueAtTime(0.0001, t0);
       gain.gain.exponentialRampToValueAtTime(0.12, t0 + 0.025);
       gain.gain.exponentialRampToValueAtTime(0.0001, t0 + b[1]);
-      osc.connect(gain); gain.connect(mascotAudio.destination);
-      osc.start(t0); osc.stop(t0 + b[1] + 0.04);
+      osc.connect(gain);
+      gain.connect(mascotAudio.destination);
+      osc.start(t0);
+      osc.stop(t0 + b[1] + 0.04);
     });
   } catch (e) { /* 无音频支持时静默跳过 */ }
 }
-function mascotLaugh() {
-  var side = $('.brand-side');
-  var header = $('.app-header');
-  if (side) {
-    side.classList.remove('laugh');
-    void side.offsetWidth;
-    side.classList.add('laugh');
+function mascotPoke() {
+  var side = mascotSide();
+  if (!side) return;
+  side.classList.remove('laugh-big', 'stand-up');
+  side.classList.add('poked');
+  setTimeout(function () { side.classList.remove('poked'); }, 520);
+}
+function mascotStand() {
+  var side = mascotSide();
+  if (!side) return;
+  side.classList.remove('lying', 'laugh-big');
+  side.classList.add('stand-up');
+  mascotSettings.lying = false;
+  saveMascotSettings();
+  setTimeout(function () { side.classList.remove('stand-up'); }, 420);
+}
+function mascotBigLaugh() {
+  var side = mascotSide();
+  if (!side) return;
+  if (mascotTapTimer) { clearTimeout(mascotTapTimer); mascotTapTimer = null; }
+  mascotLastTapAt = 0;
+  side.classList.remove('lying', 'poked', 'stand-up');
+  void side.offsetWidth;
+  side.classList.add('laugh-big');
+  mascotBurst('😂 哈哈哈哈');
+  mascotPlayLaugh(true);
+  setTimeout(function () {
+    if (!side.classList.contains('laugh-big')) return;
+    side.classList.remove('laugh-big');
+    side.classList.add('lying');
+    mascotSettings.lying = true;
+    saveMascotSettings();
+  }, 3600);
+}
+function mascotStopLaugh() {
+  var side = mascotSide();
+  if (!side) return;
+  side.classList.remove('laugh-big');
+  mascotStand();
+}
+function mascotHandleTap() {
+  var side = mascotSide();
+  if (!side || mascotSettings.hidden) return;
+  if (side.classList.contains('lying')) { mascotStand(); return; }
+  var now = Date.now();
+  if (now - mascotLastTapAt < 450) {
+    mascotLastTapAt = 0;
+    if (mascotTapTimer) { clearTimeout(mascotTapTimer); mascotTapTimer = null; }
+    mascotBigLaugh();
+    return;
   }
-  if (header) {
-    var burst = document.createElement('span');
-    burst.className = 'mascot-laugh-burst';
-    burst.textContent = '😂 哈哈哈';
-    header.appendChild(burst);
-    setTimeout(function () { if (burst.parentNode) burst.parentNode.removeChild(burst); }, 1100);
+  mascotLastTapAt = now;
+  mascotPoke();
+  mascotTapTimer = setTimeout(function () {
+    mascotLastTapAt = 0;
+    mascotTapTimer = null;
+    switchView('author');
+  }, 340);
+}
+function mascotTrackEyes(x, y) {
+  var side = mascotSide();
+  if (!side || mascotDrag || side.classList.contains('lying') || mascotSettings.hidden) return;
+  var r = side.getBoundingClientRect();
+  var ang = Math.max(-10, Math.min(10, (x - (r.left + r.width / 2)) / 12));
+  side.style.transform = 'rotate(' + ang.toFixed(1) + 'deg)';
+}
+function mascotDragStart(e) {
+  if (e.button && e.button !== 0) return;
+  var side = mascotSide();
+  if (!side) return;
+  if (e.target.closest && e.target.closest('.mascot-menu')) return;
+  var r = side.getBoundingClientRect();
+  mascotDrag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, left: r.left, top: r.top, moved: false };
+  if (side.setPointerCapture) { try { side.setPointerCapture(e.pointerId); } catch (err) {} }
+  side.classList.add('dragging');
+}
+function mascotDragMove(e) {
+  if (!mascotDrag || e.pointerId !== mascotDrag.id) return;
+  var dx = e.clientX - mascotDrag.startX;
+  var dy = e.clientY - mascotDrag.startY;
+  if (Math.abs(dx) > 8 || Math.abs(dy) > 8) mascotDrag.moved = true;
+  var left = Math.max(4, Math.min(window.innerWidth - 48, mascotDrag.left + dx));
+  var top = Math.max(4, Math.min(window.innerHeight - 48, mascotDrag.top + dy));
+  var side = mascotSide();
+  side.classList.add('floating');
+  side.style.left = left + 'px';
+  side.style.top = top + 'px';
+  side.style.right = 'auto';
+}
+function mascotDragEnd(e) {
+  if (!mascotDrag || e.pointerId !== mascotDrag.id) return;
+  var side = mascotSide();
+  side.classList.remove('dragging');
+  var moved = mascotDrag.moved;
+  mascotDrag = null;
+  if (moved) {
+    var r = side.getBoundingClientRect();
+    mascotSettings.x = Math.round(r.left);
+    mascotSettings.y = Math.round(r.top);
+    saveMascotSettings();
   }
-  mascotPlayLaugh();
-  if (mascotLaughTimer) clearTimeout(mascotLaughTimer);
-  mascotLaughTimer = setTimeout(function () { if (side) side.classList.remove('laugh'); }, 900);
+}
+function mascotOpenMenu(e) {
+  e.preventDefault();
+  e.stopPropagation();
+  var old = $('.mascot-menu');
+  if (old) old.remove();
+  var menu = document.createElement('div');
+  menu.className = 'mascot-menu';
+  var soundLabel = mascotSettings.sound ? '笑声：开启' : '笑声：关闭';
+  menu.innerHTML =
+    '<button data-mascot-act="laugh">捧腹大笑（双击）</button>' +
+    '<button data-mascot-act="stop">停止大笑 / 站起来</button>' +
+    '<button data-mascot-act="sound">' + soundLabel + '</button>' +
+    '<button data-mascot-act="size-small">大小：小</button>' +
+    '<button data-mascot-act="size-standard">大小：标准</button>' +
+    '<button data-mascot-act="size-large">大小：大</button>' +
+    '<button data-mascot-act="corner">回到右上角</button>' +
+    '<button data-mascot-act="hide">隐藏奶娃</button>';
+  menu.style.left = Math.min(e.clientX, window.innerWidth - 176) + 'px';
+  menu.style.top = Math.min(e.clientY, window.innerHeight - 320) + 'px';
+  document.body.appendChild(menu);
+  requestAnimationFrame(function () { menu.classList.add('open'); });
+  menu.addEventListener('click', function (ev) {
+    var btn = ev.target.closest ? ev.target.closest('[data-mascot-act]') : null;
+    if (!btn) return;
+    var act = btn.getAttribute('data-mascot-act');
+    if (act === 'laugh') mascotBigLaugh();
+    if (act === 'stop') mascotStopLaugh();
+    if (act === 'sound') { mascotSettings.sound = !mascotSettings.sound; saveMascotSettings(); }
+    if (act === 'size-small') { mascotSettings.size = 'small'; saveMascotSettings(); applyMascotSettings(); }
+    if (act === 'size-standard') { mascotSettings.size = 'standard'; saveMascotSettings(); applyMascotSettings(); }
+    if (act === 'size-large') { mascotSettings.size = 'large'; saveMascotSettings(); applyMascotSettings(); }
+    if (act === 'corner') {
+      mascotSettings.x = null; mascotSettings.y = null;
+      var side = mascotSide();
+      side.classList.remove('floating');
+      side.style.left = ''; side.style.top = ''; side.style.right = '';
+      saveMascotSettings();
+    }
+    if (act === 'hide') { mascotSettings.hidden = true; saveMascotSettings(); applyMascotSettings(); }
+    menu.remove();
+  });
+  var close = function (ev) { if (!menu.contains(ev.target)) { menu.remove(); document.removeEventListener('pointerdown', close, true); } };
+  setTimeout(function () { document.addEventListener('pointerdown', close, true); }, 0);
+}
+function mascotReveal() {
+  mascotSettings.hidden = false;
+  saveMascotSettings();
+  applyMascotSettings();
 }
 
 function bindEvents() {
@@ -1981,11 +2172,29 @@ function bindEvents() {
     b.addEventListener('click', function () { switchView(b.getAttribute('data-view')); });
   });
   $$('[data-goto]').forEach(function (el) {
+    if (el.id === 'brand-side') return; // 奶娃自己管理点击，避免双重跳转
     el.addEventListener('click', function () { switchView(el.getAttribute('data-goto')); });
   });
-  $('#brand-side').addEventListener('click', mascotLaugh);
-  $('#brand-side').addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); mascotLaugh(); }
+  var mascot = mascotSide();
+  mascot.addEventListener('pointerdown', mascotDragStart);
+  mascot.addEventListener('pointerup', function (e) {
+    var wasDrag = !!(mascotDrag && mascotDrag.moved);
+    mascotDragEnd(e);
+    if (!wasDrag) mascotHandleTap();
+  });
+  mascot.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); mascotHandleTap(); }
+  });
+  mascot.addEventListener('contextmenu', mascotOpenMenu);
+  $('#mascot-reveal').addEventListener('click', mascotReveal);
+  document.addEventListener('pointermove', function (e) {
+    if (mascotDrag) mascotDragMove(e);
+    else mascotTrackEyes(e.clientX, e.clientY);
+  });
+  document.addEventListener('fullscreenchange', function () {
+    var side = mascotSide();
+    if (!side) return;
+    side.classList.toggle('fullscreen-hidden', !!document.fullscreenElement);
   });
   $$('[data-back]').forEach(function (b) {
     b.addEventListener('click', function () { switchView(b.getAttribute('data-back')); });
@@ -2239,8 +2448,8 @@ var CDN_XLSX = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
    起因：手机上 cdn.jsdelivr.net 主脚本直接加载失败，整条识别链就断了。 */
 var TESS_RUNTIME_SOURCES = [
   {
-    script: 'assets/tesseract.min.js?v=2.6.5',
-    workerPath: 'assets/tesseract-worker.min.js?v=2.6.5'
+    script: 'assets/tesseract.min.js?v=2.6.6',
+    workerPath: 'assets/tesseract-worker.min.js?v=2.6.6'
   },
   {
     script: 'https://fastly.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
@@ -2738,7 +2947,7 @@ function buildOcrDebugData(data, image, parsed) {
   return {
     format: 'luoshitong-ocr-debug',
     schemaVersion: 1,
-    appVersion: '2.6.5',
+    appVersion: '2.6.6',
     exportedAt: new Date().toISOString(),
     language: 'chi_sim+eng',
     image: {
@@ -4527,6 +4736,9 @@ function init() {
   viewWeek = currentWeek;
   loadDB();
   loadLocalClasses();
+  mascotSettings = readMascotSettings();
+  applyMascotSettings();
+  ensureMascotPosition();
   bindEvents();
   setInterval(renderToday, 60000); // 每分钟刷新今日倒计时（无班级时只刷新欢迎卡）
   Promise.all([
