@@ -1,4 +1,4 @@
-/* 漯食通 v2.5.8 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
+/* 漯食通 v2.5.9 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -1001,7 +1001,7 @@ var QZXY_VERSION = '6.5.28';
 var QZXY_CONFIG_KEYS = 'module_list,advertise_type,question_list,service_phone_list,banner_list_app,activity_list_app,aliCard_popup_config';
 var CDN_QZXY_MD5 = 'https://cdn.jsdelivr.net/npm/blueimp-md5@2.19.0/js/md5.min.js';
 var CDN_QZXY_MD5_BACKUP = 'https://cdn.bootcdn.net/ajax/libs/blueimp-md5/2.19.0/js/md5.min.js';
-var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.5.8';
+var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.5.9';
 var QZXY_SESSION_KEY = 'luoshitong_qzxy_session';
 var QZXY_DEVICES_KEY = 'luoshitong_qzxy_devices';
 var QZXY_REFRESH_MS = 30000;
@@ -2017,8 +2017,8 @@ var CDN_XLSX = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
    起因：手机上 cdn.jsdelivr.net 主脚本直接加载失败，整条识别链就断了。 */
 var TESS_RUNTIME_SOURCES = [
   {
-    script: 'assets/tesseract.min.js?v=2.5.8',
-    workerPath: 'assets/tesseract-worker.min.js?v=2.5.8'
+    script: 'assets/tesseract.min.js?v=2.5.9',
+    workerPath: 'assets/tesseract-worker.min.js?v=2.5.9'
   },
   {
     script: 'https://fastly.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
@@ -2440,7 +2440,7 @@ function normClassNameForMatch(name) {
 function loadCorrectionDict() {
   if (correctionDictCache) return Promise.resolve(correctionDictCache);
   var classes = (typeof CLASSES !== 'undefined' && CLASSES && CLASSES.length) ? CLASSES.slice() : null;
-  var classesPromise = classes ? Promise.resolve(classes) : fetch('data/classes.json')
+  var classesPromise = classes ? Promise.resolve(classes) : fetch('data/classes.json', { cache: 'no-store' })
     .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
     .then(function (data) { return (data && data.classes) || []; })
     .catch(function () { return []; });
@@ -2516,7 +2516,7 @@ function buildOcrDebugData(data, image, parsed) {
   return {
     format: 'luoshitong-ocr-debug',
     schemaVersion: 1,
-    appVersion: '2.5.8',
+    appVersion: '2.5.9',
     exportedAt: new Date().toISOString(),
     language: 'chi_sim+eng',
     image: {
