@@ -1,4 +1,4 @@
-/* 漯食通 v2.4.6 · 纯前端，无后端，数据只存 localStorage；多班级 + 图片/手动/Excel 三种课表导入 + 创作者中心/建议反馈/打赏 */
+/* 漯食通 v2.4.7 · 纯前端，无后端，数据只存 localStorage；多班级 + 图片/手动/Excel 三种课表导入 + 创作者中心/建议反馈/打赏 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -985,6 +985,7 @@ function bindEvents() {
     if (f) handleImageFile(f);
     e.target.value = '';
   });
+  $('#import-ocr-debug-export').addEventListener('click', exportOcrDebugData);
   $('#import-excel-file').addEventListener('change', function (e) {
     var f = e.target.files[0];
     if (f) handleExcelFile(f);
@@ -1036,6 +1037,7 @@ function bindEvents() {
 /* ---------- 导入课表 ---------- */
 var importRows = [];        // 核对列表：{key, name, teacher, room, weekday, slot, weeksText, weeks, weeksLabel}
 var importImageDataUrl = null;
+var lastOcrDebugData = null;
 var CDN_XLSX = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
 var CDN_TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
 
@@ -1267,10 +1269,13 @@ function handleImageFile(file) {
   var preview = $('#import-image-preview');
   var rawBox = $('#import-ocr-raw');
   var rawText = $('#import-ocr-text');
+  var debugBtn = $('#import-ocr-debug-export');
   status.className = 'status-line';
   status.textContent = '正在加载识别库…';
   rawBox.hidden = true;
   rawText.textContent = '';
+  debugBtn.hidden = true;
+  lastOcrDebugData = null;
   var reader = new FileReader();
   reader.onload = function () {
     importImageDataUrl = reader.result;
@@ -1287,7 +1292,10 @@ function handleImageFile(file) {
       var data = res.data || {};
       rawText.textContent = data.text || '';
       rawBox.hidden = false;
+      lastOcrDebugData = buildOcrDebugData(data, file);
+      debugBtn.hidden = false;
       var parsed = parseOcrResult(data);
+      lastOcrDebugData = buildOcrDebugData(data, file, parsed);
       var diag = '（表头认出 ' + (parsed.colCount || 0) + '/7 · 行认出 ' + (parsed.rowCount || 0) + '/5）';
       parsed.courses.forEach(function (c) { importRows.push(c); });
       renderReviewList();
@@ -1309,6 +1317,48 @@ function handleImageFile(file) {
     status.textContent = '读图片失败，请换一张图再试。';
   };
   reader.readAsDataURL(file);
+}
+
+/* 调试导出：words / lines 直接保留 Tesseract 返回的原始对象，
+   不裁剪 bbox、confidence 或其他字段。真实图片数据用于修解析逻辑。 */
+function buildOcrDebugData(data, image, parsed) {
+  data = data || {};
+  parsed = parsed || {};
+  image = image || {};
+  return {
+    format: 'luoshitong-ocr-debug',
+    schemaVersion: 1,
+    appVersion: '2.4.7',
+    exportedAt: new Date().toISOString(),
+    language: 'chi_sim+eng',
+    image: {
+      name: image.name || '',
+      type: image.type || '',
+      size: image.size || 0,
+      lastModified: image.lastModified || 0
+    },
+    parseDiagnostics: {
+      colCount: parsed.colCount || 0,
+      rowCount: parsed.rowCount || 0,
+      courseCount: parsed.courses ? parsed.courses.length : 0,
+      unparsedCount: parsed.unparsed ? parsed.unparsed.length : 0
+    },
+    words: Array.isArray(data.words) ? data.words : [],
+    lines: Array.isArray(data.lines) ? data.lines : []
+  };
+}
+function exportOcrDebugData() {
+  if (!lastOcrDebugData) {
+    alert('还没有可导出的识别数据，请先选一张课表图片并等待识别完成。');
+    return;
+  }
+  var blob = new Blob([JSON.stringify(lastOcrDebugData, null, 2)], { type: 'application/json' });
+  var a = document.createElement('a');
+  var stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  a.href = URL.createObjectURL(blob);
+  a.download = 'luoshitong-ocr-debug-' + stamp + '.json';
+  a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
 }
 
 /* OCR 结果解析：尽力而为，一定会错，靠核对列表兜底。
