@@ -1,4 +1,4 @@
-/* 漯食通 v2.5.5 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
+/* 漯食通 v2.5.6 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -1001,7 +1001,7 @@ var QZXY_VERSION = '6.5.28';
 var QZXY_CONFIG_KEYS = 'module_list,advertise_type,question_list,service_phone_list,banner_list_app,activity_list_app,aliCard_popup_config';
 var CDN_QZXY_MD5 = 'https://cdn.jsdelivr.net/npm/blueimp-md5@2.19.0/js/md5.min.js';
 var CDN_QZXY_MD5_BACKUP = 'https://cdn.bootcdn.net/ajax/libs/blueimp-md5/2.19.0/js/md5.min.js';
-var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.5.5';
+var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.5.6';
 var QZXY_SESSION_KEY = 'luoshitong_qzxy_session';
 var QZXY_DEVICES_KEY = 'luoshitong_qzxy_devices';
 var QZXY_REFRESH_MS = 30000;
@@ -2017,8 +2017,8 @@ var CDN_XLSX = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
    起因：手机上 cdn.jsdelivr.net 主脚本直接加载失败，整条识别链就断了。 */
 var TESS_RUNTIME_SOURCES = [
   {
-    script: 'assets/tesseract.min.js?v=2.5.5',
-    workerPath: 'assets/tesseract-worker.min.js?v=2.5.5'
+    script: 'assets/tesseract.min.js?v=2.5.6',
+    workerPath: 'assets/tesseract-worker.min.js?v=2.5.6'
   },
   {
     script: 'https://fastly.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
@@ -2302,7 +2302,11 @@ function handleExcelFile(file) {
 }
 
 /* ---------- 图片导入 ---------- */
-/* 小图预处理（v2.5.1）：图太小（宽 <900px）时 Tesseract 的中文切分会崩
+/* 图片预处理（v2.5.1 小图放大；v2.5.6 改为一律放大到约 1800px 宽）：
+   浏览器里的 Tesseract WASM 核心在 ~1000px 宽的图上中文切分会崩
+   （2026-12-08 实测：993px 宽识别出 11 门全是乱码，1489px 宽 18 门基本全对；
+   同一张图在 Node 里 993px 却正常，是浏览器核心的毛病）。微信转发压缩过的
+   课表图普遍只有 ~1000px，必须放大再识别。坐标由 rescaleOcrBoxes 除回去。
    （0.7x 实测 165 个词、大量符号碎片，只出 4 门；同一张图放大 2 倍再识别
    能回到 17 门）。先用 canvas 放大 2 倍再识别，大图不动。返回 { dataUrl,
    scale }，scale 是放大倍数（识别完要把 bbox 坐标除回去，见
@@ -2314,8 +2318,8 @@ function prepareOcrImage(dataUrl) {
       img.onload = function () {
         try {
           var nw = img.naturalWidth || img.width, nh = img.naturalHeight || img.height;
-          if (!nw || !nh || nw >= 900) return resolve({ dataUrl: dataUrl, scale: 1 });
-          var scale = Math.min(2, 1600 / nw);
+          if (!nw || !nh) return resolve({ dataUrl: dataUrl, scale: 1 });
+          var scale = Math.min(3, 1800 / nw);
           if (scale <= 1.05) return resolve({ dataUrl: dataUrl, scale: 1 });
           var cv = document.createElement('canvas');
           cv.width = Math.round(nw * scale); cv.height = Math.round(nh * scale);
@@ -2396,16 +2400,18 @@ function handleImageFile(file) {
       lastOcrDebugData = buildOcrDebugData(data, file, parsed);
       var diag = '（表头认出 ' + (parsed.colCount || 0) + '/7 · 行认出 ' + (parsed.rowCount || 0) + '/5）';
       // v2.5.3：纠错层（词典加载是异步的，失败时直接用未纠正的结果，不卡住导入）。
-      applyOcrCorrection(parsed).then(function (result) {
+      // v2.5.6：把 OCR 原文传进去认表头班名；没认出来的格子可能被按位置救援回来。
+      applyOcrCorrection(parsed, data.text || '').then(function (result) {
+        var leftUnparsed = result.unparsed || parsed.unparsed;
         result.courses.forEach(function (c) { importRows.push(c); });
         renderReviewList();
-        renderUnparsed(parsed.unparsed);
-        if (!parsed.courses.length) {
+        renderUnparsed(leftUnparsed);
+        if (!result.courses.length) {
           status.className = 'status-line err';
           status.textContent = '没从图片里认出课程。图片可能太糊、太暗或不是课程总览表。请对着上面这张图，用「手动输入」一门一门填。' + diag;
         } else {
-          status.textContent = '识别出 ' + parsed.courses.length + ' 门课（识别一定会错，请在下面逐项核对）' +
-            (parsed.unparsed.length ? '，' + parsed.unparsed.length + ' 处没认出来' : '') +
+          status.textContent = '识别出 ' + result.courses.length + ' 门课（识别一定会错，请在下面逐项核对）' +
+            (leftUnparsed.length ? '，' + leftUnparsed.length + ' 处没认出来' : '') +
             (result.corrections.length ? '，已自动纠正 ' + result.corrections.length + ' 处名字/老师/教室/周次，请核对' : '') + ' ' + diag;
         }
       });
@@ -2463,19 +2469,31 @@ function loadCorrectionDict() {
       var cur = findClass(currentClassId);
       if (cur && cur.kind === 'repo') knownClassId = currentClassId;
     }
-    correctionDictCache = { dict: dict, knownClassId: knownClassId };
+    var repoClasses = sources.filter(function (x) { return !!x; })
+      .map(function (x) { return { id: x.classId, name: x.className }; });
+    correctionDictCache = { dict: dict, knownClassId: knownClassId, classes: repoClasses };
     return correctionDictCache;
   }).catch(function () {
-    correctionDictCache = { dict: buildCorrectionDict([]), knownClassId: null };
+    correctionDictCache = { dict: buildCorrectionDict([]), knownClassId: null, classes: [] };
     return correctionDictCache;
   });
 }
-function applyOcrCorrection(parsed) {
-  var fallback = { courses: parsed.courses, corrections: [] };
+function applyOcrCorrection(parsed, rawText) {
+  var fallback = { courses: parsed.courses, corrections: [], unparsed: parsed.unparsed || [] };
   try {
     return loadCorrectionDict().then(function (info) {
       try {
-        return correctOcrCourses(parsed.courses, parsed.rawCells || {}, info.dict, { knownClassId: info.knownClassId });
+        // 已知班级三来源：导入页填的班名 > 当前已选的班 > OCR 表头里的班名（v2.5.6）
+        var knownClassId = info.knownClassId || detectKnownClassFromText(rawText, info.classes);
+        var result = correctOcrCourses(parsed.courses, parsed.rawCells || {}, info.dict, { knownClassId: knownClassId });
+        var rescued = rescueUnparsedCourses(result.courses, parsed.unparsed || [], info.dict, knownClassId);
+        result.courses = rescued.courses;
+        result.unparsed = rescued.unparsed;
+        if (rescued.rescued) {
+          result.corrections = result.corrections.concat(
+            Array.from({ length: rescued.rescued }, function () { return { tier: 2, fields: ['rescued'] }; }));
+        }
+        return result;
       } catch (e) { return fallback; }
     }).catch(function () { return fallback; });
   } catch (e) { return Promise.resolve(fallback); }
@@ -2490,7 +2508,7 @@ function buildOcrDebugData(data, image, parsed) {
   return {
     format: 'luoshitong-ocr-debug',
     schemaVersion: 1,
-    appVersion: '2.5.5',
+    appVersion: '2.5.6',
     exportedAt: new Date().toISOString(),
     language: 'chi_sim+eng',
     image: {
@@ -2734,7 +2752,7 @@ function parseOcrResult(data) {
         courses.forEach(function (c) { if (c.name === parsed.name && c.weekday === parsed.weekday && c.slot === parsed.slot) dup = true; });
         if (!dup) courses.push(parsed);
       } else if (cells[key].replace(/\s+/g, '').length > 1) {
-        unparsed.push({ row: +parts[1], text: cells[key].replace(/\n/g, ' / ') });
+        unparsed.push({ weekday: +parts[0], row: +parts[1], text: cells[key].replace(/\n/g, ' / ') });
       }
     });
     /* 同一门课在一周内可能重复出现，OCR 往往只在其中一格认出了老师。
@@ -3811,7 +3829,7 @@ function buildCorrectionDict(sources, commonNames) {
       var key = [normOcrText(c.name), normOcrText(c.teacher || ''), normRoomCode(c.roomShort || c.room), (c.weeks || []).join(',')].join('|');
       var entry = byKey[key];
       if (!entry) {
-        entry = { name: c.name, teacher: c.teacher || '', room: c.room || '', roomShort: c.roomShort || '', weeks: (c.weeks || []).slice(), positions: [], source: 'repo' };
+        entry = { name: c.name, teacher: c.teacher || '', room: c.room || '', roomShort: c.roomShort || '', weeks: (c.weeks || []).slice(), weeksLabel: c.weeksLabel || '', positions: [], source: 'repo' };
         byKey[key] = entry;
         dict.push(entry);
       }
@@ -3880,15 +3898,19 @@ function correctOcrCourses(courses, rawCells, dict, opts) {
       });
       if (cBest && cScore >= 0.6) { adopted = cBest; tier = 1; }
     }
-    // Tier 2：已知班级的位置兜底
-    if (!adopted && knownClassId) {
+    // Tier 2：已知班级的位置兜底。位置上有唯一词条时以位置为准：
+    // 没认领时直接兜底；Tier 1 认领了别的课（名字不同）也按位置纠正，
+    // 因为已知班级在该位置的课表就是标准答案（v2.5.6）。
+    if (knownClassId) {
       var atPos = [];
       repoEntries.forEach(function (e) {
         (e.positions || []).forEach(function (p) {
           if (p.classId === knownClassId && p.weekday === c.weekday && p.slot === c.slot && atPos.indexOf(e) < 0) atPos.push(e);
         });
       });
-      if (atPos.length === 1) { adopted = atPos[0]; tier = 2; }
+      if (atPos.length === 1 && (!adopted || adopted.name !== atPos[0].name)) {
+        adopted = atPos[0]; tier = 2; partialPool = null;
+      }
     }
     // 字段采纳：整门照抄，或只采纳共识字段（对手们都一致的才动）
     var applyFields = function (ref, onlyConsensus) {
@@ -3909,8 +3931,12 @@ function correctOcrCourses(courses, rawCells, dict, opts) {
         if (weeksOk && JSON.stringify(sortedWeeks(c.weeks)) !== JSON.stringify(sortedWeeks(ref.weeks))) {
           fields.push('weeks');
           c.weeks = ref.weeks.slice();
-          var label = weeksLabelOf(c.weeks);
+          var label = ref.weeksLabel || weeksLabelOf(c.weeks);
           c.weeksText = label; c.weeksLabel = label;
+        } else if (ref.weeksLabel && c.weeksText !== ref.weeksLabel &&
+                   JSON.stringify(sortedWeeks(c.weeks)) === JSON.stringify(sortedWeeks(ref.weeks))) {
+          // 周次数组对、只是标签写法不同（如 [19] 写成“19周”而课表是“18-19周（单周）”）：用课表原标签
+          c.weeksText = ref.weeksLabel; c.weeksLabel = ref.weeksLabel;
         }
       }
       return fields;
@@ -3919,7 +3945,7 @@ function correctOcrCourses(courses, rawCells, dict, opts) {
     if (adopted) {
       var ref = adopted.source === 'common'
         ? { name: adopted.name }
-        : { name: adopted.name, teacher: adopted.teacher, room: adopted.roomShort || adopted.room, roomFull: adopted.room, weeks: adopted.weeks };
+        : { name: adopted.name, teacher: adopted.teacher, room: adopted.roomShort || adopted.room, roomFull: adopted.room, weeks: adopted.weeks, weeksLabel: adopted.weeksLabel };
       fields = applyFields(ref, false);
     } else if (partialPool) {
       var first = partialPool[0];
@@ -3943,7 +3969,75 @@ function correctOcrCourses(courses, rawCells, dict, opts) {
     if (fields.length) corrections.push({ key: key, tier: tier || 1, fields: fields, name: c.name });
     out.push(c);
   });
-  return { courses: out, corrections: corrections };
+  // 纠错后去重（v2.5.6）：同一位置同一门课只留一行；同位置有真课名时丢掉“待确认课程”占位行
+  var deduped = [];
+  out.forEach(function (c) {
+    var dup = deduped.some(function (d) {
+      return d.weekday === c.weekday && d.slot === c.slot && d.name === c.name;
+    });
+    if (!dup) deduped.push(c);
+  });
+  deduped = deduped.filter(function (c) {
+    if (!/^待确认/.test(c.name || '')) return true;
+    return !deduped.some(function (d) {
+      return d !== c && d.weekday === c.weekday && d.slot === c.slot && !/^待确认/.test(d.name || '');
+    });
+  });
+  return { courses: deduped, corrections: corrections };
+}
+
+/* 从 OCR 原文表头里认班级（v2.5.6）：课表图顶部有“2026级电子商务（本科）2班”，
+   归一化后能在原文里找到唯一仓库班级名，就认定是这个班，触发 Tier 2 位置兜底。
+   找不到或找到多个都不认，避免猜错班。纯函数。 */
+function detectKnownClassFromText(rawText, classes) {
+  // 表头写法和仓库班名常对不齐：“2026级电子商务（本科）2班” vs “2026级电子商务本科2班”，
+  // 两边都去掉空格、括号和本科/专科再比（本科/专科同名班会撞车，撞车时 hits>1 不认）。
+  var norm = function (x) {
+    return String(x || '').replace(/[\s（）()]/g, '').replace(/本科|专科/g, '');
+  };
+  var text = norm(rawText);
+  if (!text) return null;
+  var hits = [];
+  (classes || []).forEach(function (c) {
+    if (!c || !c.id || !c.name) return;
+    var want = norm(c.name);
+    if (want && text.indexOf(want) >= 0 && hits.indexOf(c.id) < 0) hits.push(c.id);
+  });
+  return hits.length === 1 ? hits[0] : null;
+}
+
+/* 没认出来的格子按位置救援（v2.5.6）：已知班级时，某个位置的格子有字但没解析成课
+   （如“体育”格被拆碎），而词典里该位置有唯一一门课、核对列表里该位置还没有课，
+   就按词典把这门课补回来。返回 {courses, unparsed, rescued}。纯函数（makeImportRow 除外）。 */
+function rescueUnparsedCourses(courses, unparsed, dict, knownClassId) {
+  var out = (courses || []).slice();
+  var left = [];
+  var rescued = 0;
+  (unparsed || []).forEach(function (u) {
+    var done = false;
+    if (knownClassId && u && u.weekday && u.row) {
+      var atPos = [];
+      (dict || []).forEach(function (e) {
+        if (e.source === 'common') return;
+        (e.positions || []).forEach(function (p) {
+          if (p.classId === knownClassId && p.weekday === u.weekday && p.slot === u.row && atPos.indexOf(e) < 0) atPos.push(e);
+        });
+      });
+      var occupied = out.some(function (c) { return c.weekday === u.weekday && c.slot === u.row; });
+      if (atPos.length === 1 && !occupied) {
+        var e = atPos[0];
+        out.push(makeImportRow({
+          name: e.name, teacher: e.teacher, room: e.roomShort || e.room,
+          weekday: u.weekday, slot: u.row,
+          weeksText: e.weeksLabel || weeksLabelOf(e.weeks)
+        }));
+        rescued++;
+        done = true;
+      }
+    }
+    if (!done) left.push(u);
+  });
+  return { courses: out, unparsed: left, rescued: rescued };
 }
 
 /* ---------- 保存 / 导出 / 本地班级管理 ---------- */
