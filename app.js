@@ -1,4 +1,4 @@
-/* 漯食通 v2.4.7 · 纯前端，无后端，数据只存 localStorage；多班级 + 图片/手动/Excel 三种课表导入 + 创作者中心/建议反馈/打赏 */
+/* 漯食通 v2.5.0 · 纯前端，无后端，数据只存 localStorage；多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -796,17 +796,639 @@ function enterLaundry() {
   });
 }
 
+/* ---------- 趣智校园：热水器 / 饮水机 / 联网吹风机 ---------- */
+var QZXY_BASE = 'https://v3-api.china-qzxy.cn';
+var QZXY_VERSION = '6.5.28';
+var QZXY_CONFIG_KEYS = 'module_list,advertise_type,question_list,service_phone_list,banner_list_app,activity_list_app,aliCard_popup_config';
+var CDN_QZXY_MD5 = 'https://cdn.jsdelivr.net/npm/blueimp-md5@2.19.0/js/md5.min.js';
+var CDN_QZXY_MD5_BACKUP = 'https://cdn.bootcdn.net/ajax/libs/blueimp-md5/2.19.0/js/md5.min.js';
+var QZXY_SESSION_KEY = 'luoshitong_qzxy_session';
+var QZXY_DEVICES_KEY = 'luoshitong_qzxy_devices';
+var QZXY_REFRESH_MS = 30000;
+var qzxySession = null;
+var qzxyProjects = {};
+var qzxyDevices = [];
+var qzxyTimer = null;
+var qzxySmsTimer = null;
+var qzxyBusy = false;
+
+function qzxySmsSecret(phone) {
+  if (!/^\d{11}$/.test(String(phone || ''))) throw new Error('请输入 11 位手机号');
+  if (typeof md5 !== 'function') throw new Error('短信签名库尚未加载，请重试');
+  return md5(String(phone).slice(0, 3) + String(phone).slice(-4) + 'klcx');
+}
+function loadQzxyMd5() {
+  if (typeof md5 === 'function') return Promise.resolve();
+  return loadScript(CDN_QZXY_MD5).catch(function () { return loadScript(CDN_QZXY_MD5_BACKUP); });
+}
+function qzxyQuery(params) {
+  return Object.keys(params || {}).filter(function (k) {
+    return params[k] != null && params[k] !== '';
+  }).map(function (k) {
+    return encodeURIComponent(k) + '=' + encodeURIComponent(String(params[k]));
+  }).join('&');
+}
+function qzxyAuthFields(target) {
+  if (!qzxySession) throw new Error('请先登录趣智校园');
+  target = target || {};
+  var projectId = String(target.projectId || qzxySession.projectId || '');
+  var accountId = projectId === String(qzxySession.projectId) ? qzxySession.accountId : qzxyProjects[projectId];
+  if (!projectId || !accountId) throw new Error('这台设备所属项目不在当前账号下，请刷新登录后重试');
+  return {
+    loginCode: qzxySession.loginCode,
+    userId: String(qzxySession.userId),
+    accountId: String(accountId),
+    projectId: projectId,
+    telephone: String(qzxySession.telephone),
+    telPhone: String(qzxySession.telephone),
+    phoneSystem: 'android',
+    version: QZXY_VERSION
+  };
+}
+function qzxyFetch(path, method, data, target, useAuth) {
+  var params = Object.assign({}, data || {});
+  if (useAuth !== false) params = Object.assign(params, qzxyAuthFields(target));
+  var headers = {};
+  var url = QZXY_BASE + path;
+  var opts = { method: method || 'GET', headers: headers, credentials: 'omit' };
+  if (method === 'POST') {
+    headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    opts.body = qzxyQuery(params);
+  } else {
+    var qs = qzxyQuery(params);
+    if (qs) url += (url.indexOf('?') >= 0 ? '&' : '?') + qs;
+  }
+  if (useAuth !== false && qzxySession) {
+    headers['Config-Project'] = params.projectId;
+    headers['Config-Keys'] = QZXY_CONFIG_KEYS;
+  }
+  var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  var timer = null;
+  if (ctrl) {
+    opts.signal = ctrl.signal;
+    timer = setTimeout(function () { ctrl.abort(); }, 15000);
+  }
+  return fetch(url, opts).then(function (r) {
+    if (timer) clearTimeout(timer);
+    return r.text().then(function (text) {
+      var json;
+      try { json = JSON.parse(text); }
+      catch (e) { throw new Error('趣智校园返回了非 JSON 数据（HTTP ' + r.status + '）'); }
+      if (!r.ok) throw new Error('趣智校园请求失败（HTTP ' + r.status + '）');
+      return json;
+    });
+  }).catch(function (e) {
+    if (timer) clearTimeout(timer);
+    if (e && (e.name === 'AbortError' || /abort/i.test(String(e.message)))) throw new Error('趣智校园请求超时，请换手机流量重试');
+    if (/Failed to fetch|NetworkError|Network request failed/i.test(String(e && e.message))) {
+      throw new Error('网络不通，请换手机流量后重试');
+    }
+    throw e;
+  });
+}
+function qzxyErrorText(j) {
+  if (!j) return '趣智校园没有返回数据';
+  return j.errorMessage || j.message || ('错误码 ' + (j.errorCode == null ? '未知' : j.errorCode));
+}
+function qzxyAssertOk(j) {
+  if (!j || !j.success) throw new Error(qzxyErrorText(j));
+  return j;
+}
+function qzxyAuthExpired(message) {
+  return /登录|token|失效|过期|认证|未登录|请重新/i.test(String(message || ''));
+}
+function qzxySetStatus(selector, text, isError) {
+  var el = $(selector);
+  if (!el) return;
+  el.className = 'status-line' + (isError ? ' err' : '');
+  el.textContent = text || '';
+}
+function qzxyHandleError(e, selector, prefix) {
+  var message = (e && e.message) || String(e || '未知错误');
+  if (qzxyAuthExpired(message)) {
+    clearQzxySession();
+    renderQzxyAuth();
+    message = '登录已失效，请重新获取验证码登录';
+  }
+  qzxySetStatus(selector, (prefix || '') + message, true);
+}
+function clearQzxySession() {
+  qzxySession = null;
+  qzxyProjects = {};
+  try { sessionStorage.removeItem(QZXY_SESSION_KEY); } catch (e) { /* 忽略 */ }
+}
+function restoreQzxySession() {
+  if (qzxySession) return qzxySession;
+  try {
+    var raw = sessionStorage.getItem(QZXY_SESSION_KEY);
+    if (raw) qzxySession = JSON.parse(raw);
+  } catch (e) { qzxySession = null; }
+  return qzxySession;
+}
+function saveQzxySession(data, phone) {
+  var ua = data.userAccount || {};
+  qzxySession = {
+    loginCode: data.loginCode,
+    userId: data.userId,
+    accountId: ua.accountId,
+    projectId: ua.projectId,
+    telephone: data.telephone || phone,
+    name: ua.name || ''
+  };
+  if (!qzxySession.loginCode || !qzxySession.userId || !qzxySession.accountId || !qzxySession.projectId) {
+    qzxySession = null;
+    throw new Error('登录返回缺少设备接口所需账户信息');
+  }
+  try { sessionStorage.setItem(QZXY_SESSION_KEY, JSON.stringify(qzxySession)); } catch (e) { /* 忽略 */ }
+}
+function loadQzxyDevices() {
+  try {
+    var list = JSON.parse(localStorage.getItem(QZXY_DEVICES_KEY) || '[]');
+    qzxyDevices = Array.isArray(list) ? list.filter(function (d) { return d && d.snCode && d.macAddress; }) : [];
+  } catch (e) { qzxyDevices = []; }
+}
+function saveQzxyDevices() {
+  var safe = qzxyDevices.map(function (d) {
+    return {
+      deviceId: d.deviceId,
+      deviceName: d.deviceName,
+      snCode: d.snCode,
+      macAddress: d.macAddress,
+      projectId: d.projectId,
+      bigTypeId: d.bigTypeId,
+      bigTypeName: d.bigTypeName,
+      smallTypeId: d.smallTypeId,
+      smallTypeName: d.smallTypeName,
+      communicationTypeId: d.communicationTypeId,
+      isBle: d.isBle,
+      withholdMoney: d.withholdMoney,
+      onlineStatusId: d.onlineStatusId,
+      state: d.state || 'unknown',
+      stateText: d.stateText || '状态待查询'
+    };
+  });
+  try { localStorage.setItem(QZXY_DEVICES_KEY, JSON.stringify(safe)); } catch (e) { /* 忽略 */ }
+}
+function normalizeQzxyMac(raw) {
+  var text = String(raw || '').trim();
+  var tokens = text.split(/[\s,;|]+/);
+  for (var i = tokens.length - 1; i >= 0; i--) {
+    var hex = tokens[i].replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+    if (hex.length === 12 && /^[0-9A-F]{12}$/.test(hex)) return hex;
+  }
+  var match = text.match(/(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}|[0-9a-fA-F]{12}/);
+  return match ? match[0].replace(/[:-]/g, '').toUpperCase() : '';
+}
+function qzxyMacVariants(raw) {
+  var canon = normalizeQzxyMac(raw);
+  if (!canon) return [];
+  var out = [canon.toLowerCase()];
+  var first = parseInt(canon.slice(0, 2), 16);
+  if (first & 0xC0) out.push(((first & 0x3F).toString(16).toUpperCase().padStart(2, '0') + canon.slice(2)).toLowerCase());
+  out.push(canon);
+  out.push(canon.match(/.{2}/g).join(':').toLowerCase());
+  return out.filter(function (v, i) { return out.indexOf(v) === i; });
+}
+function qzxyDeviceType(device) {
+  var name = String(device && device.deviceName || '');
+  if (device && (device.bigTypeId === 5 || /饮水|直饮|开水机|开水器|冷水/.test(name))) return '饮水机';
+  if (device && (device.bigTypeId === 7 || /吹风/.test(name))) return '吹风机';
+  if (/洗手台/.test(name)) return '洗手台热水器';
+  return '热水器';
+}
+function qzxyDeviceEmoji(type) {
+  if (type === '饮水机') return '🚰';
+  if (type === '吹风机') return '💨';
+  if (type === '洗手台热水器') return '🪥';
+  return '🚿';
+}
+function qzxyOnlineText(device) {
+  if (device.onlineStatusId === 1) return '在线';
+  if (device.onlineStatusId == null) return '在线状态未知';
+  return '离线 / 维护';
+}
+function qzxyModeText(mode) {
+  var yuan = mode.modeMoneyYuan != null ? Number(mode.modeMoneyYuan).toFixed(2) : (Number(mode.modeMoney || 0) / 1000).toFixed(2);
+  var seconds = Number(mode.modeTimeQuantity || 0);
+  var time = seconds ? Math.round(seconds / 60) + ' 分钟' : (mode.modeTimeMinute ? mode.modeTimeMinute + ' 分钟' : '时长未返回');
+  return (mode.modeName || ('套餐 ' + mode.modeId)) + ' · ¥' + yuan + ' / ' + time;
+}
+function qzxyFindDevice(index) {
+  var i = parseInt(index, 10);
+  return i >= 0 && i < qzxyDevices.length ? qzxyDevices[i] : null;
+}
+function qzxyFindDeviceIndexBySn(sn) {
+  for (var i = 0; i < qzxyDevices.length; i++) if (qzxyDevices[i].snCode === sn) return i;
+  return -1;
+}
+function qzxyDeviceState(device) {
+  if (device.state === 'busy') return { text: '使用中', cls: 'overdue' };
+  if (device.state === 'idle') return { text: '空闲', cls: 'done' };
+  if (device.state === 'unknown') return { text: device.stateText || '状态待查询', cls: '' };
+  return { text: device.stateText || '状态待查询', cls: '' };
+}
+function renderQzxyAuth() {
+  var logged = !!qzxySession;
+  var login = $('#qzxy-login');
+  var session = $('#qzxy-session');
+  var main = $('#qzxy-main');
+  if (login) login.hidden = logged;
+  if (session) session.hidden = !logged;
+  if (main) main.hidden = !logged;
+  if (logged) {
+    var account = $('#qzxy-account');
+    if (account) {
+      var masked = String(qzxySession.telephone || '').replace(/^(\d{3})\d{4}(\d{4})$/, '$1****$2');
+      account.textContent = (qzxySession.name ? qzxySession.name + ' · ' : '') + masked +
+        ' · 项目 ' + qzxySession.projectId;
+    }
+  }
+}
+function renderQzxyDevices() {
+  var box = $('#qzxy-device-list');
+  if (!box) return;
+  if (!qzxyDevices.length) {
+    box.innerHTML = '<div class="card"><div class="empty">还没有添加设备。扫描二维码或粘贴设备码后，这里会显示状态。</div></div>';
+    return;
+  }
+  box.innerHTML = qzxyDevices.map(function (d, index) {
+    var type = qzxyDeviceType(d);
+    var st = qzxyDeviceState(d);
+    var online = d.onlineStatusId === 1 ? 'qzxy-online' : (d.onlineStatusId == null ? 'muted' : 'qzxy-offline');
+    var html = '<div class="card item qzxy-device">' +
+      '<div class="item-top"><div class="item-title">' + qzxyDeviceEmoji(type) + ' ' + esc(d.deviceName || type) + '</div>' +
+      '<span class="pill ' + st.cls + '">' + esc(st.text) + '</span></div>' +
+      '<div class="item-sub qzxy-device-meta">' + esc(type) + ' · <span class="' + online + '">' + esc(qzxyOnlineText(d)) + '</span>' +
+      ' · 项目 ' + esc(d.projectId || (qzxySession && qzxySession.projectId) || '') + '</div>';
+    if (d.isBle) html += '<p class="hint">这台设备标记为蓝牙控制；当前网页只支持联网设备，请使用趣智校园 App 操作。</p>';
+    if (type === '吹风机' && d.modes && d.modes.length) {
+      html += '<div class="qzxy-mode-row"><select id="qzxy-mode-' + index + '">' +
+        d.modes.map(function (m) {
+          return '<option value="' + esc(m.modeId) + '">' + esc(qzxyModeText(m)) + '</option>';
+        }).join('') + '</select><button class="btn btn-primary" data-qzxy-action="start" data-qzxy-index="' + index + '"' +
+        (d.isBle ? ' disabled' : '') + '>开始吹风</button></div>';
+    }
+    html += '<div class="qzxy-device-actions">';
+    if (!(type === '吹风机' && d.modes && d.modes.length)) {
+      html += '<button class="btn btn-primary" data-qzxy-action="start" data-qzxy-index="' + index + '"' +
+        (d.isBle ? ' disabled' : '') + '>' + (type === '饮水机' ? '开始接水' : '开始用水') + '</button>';
+    }
+    if (d.activeOrder && d.activeOrder.orderNo) {
+      html += '<button class="btn btn-danger" data-qzxy-action="stop" data-qzxy-index="' + index + '">停止使用</button>';
+    }
+    html += '<button class="btn" data-qzxy-action="refresh" data-qzxy-index="' + index + '">刷新状态</button>' +
+      '<button class="btn btn-danger" data-qzxy-action="remove" data-qzxy-index="' + index + '">移除</button></div></div>';
+    return html;
+  }).join('');
+}
+function qzxyRefreshWallet() {
+  if (!qzxySession) return Promise.resolve();
+  return qzxyFetch('/account/wallet', 'GET').then(function (j) {
+    qzxyAssertOk(j);
+    var account = $('#qzxy-account');
+    if (account) {
+      var masked = String(qzxySession.telephone || '').replace(/^(\d{3})\d{4}(\d{4})$/, '$1****$2');
+      account.textContent = (qzxySession.name ? qzxySession.name + ' · ' : '') + masked +
+        ' · 余额 ¥' + (j.data && j.data.money != null ? j.data.money : '--');
+    }
+  });
+}
+function loadQzxyProjects() {
+  if (!qzxySession) return Promise.resolve();
+  return qzxyFetch('/user/project/list', 'GET').then(function (j) {
+    qzxyAssertOk(j);
+    qzxyProjects = {};
+    (Array.isArray(j.data) ? j.data : []).forEach(function (item) {
+      if (item && item.projectId && item.accountId) qzxyProjects[String(item.projectId)] = String(item.accountId);
+    });
+  });
+}
+function qzxyUpdateDeviceState(device, j) {
+  var occupied = j && j.errorCode === 307;
+  if (occupied) {
+    device.state = 'busy';
+    device.stateText = '使用中';
+    if (j.data && j.data.orderNo) {
+      device.activeOrder = { orderNo: String(j.data.orderNo), isOwner: !!j.data.isOwner };
+    }
+    return;
+  }
+  if (!j || !j.success) throw new Error(qzxyErrorText(j));
+  if (j.data && j.data.orderNo) {
+    device.state = 'busy';
+    device.stateText = j.data.isOwner ? '本人使用中' : '使用中';
+    device.activeOrder = { orderNo: String(j.data.orderNo), isOwner: !!j.data.isOwner };
+  } else if (qzxyDeviceType(device) === '吹风机' && device.activeOrder) {
+    device.state = 'busy';
+    device.stateText = '使用中（吹风机状态以订单为准）';
+  } else {
+    device.state = 'idle';
+    device.stateText = '空闲';
+    device.activeOrder = null;
+  }
+}
+function qzxyQueryDevice(device) {
+  return qzxyFetch('/order/tcpDevice/query/rateOrder/using', 'POST', {
+    xfModel: 0,
+    snCode: device.snCode
+  }, device).then(function (j) {
+    qzxyUpdateDeviceState(device, j);
+    if (device.state === 'busy' && (!device.activeOrder || !device.activeOrder.orderNo) && j.data && j.data.isOwner) {
+      return qzxyFetch('/order/tcpDevice/query/downRateResult', 'POST', {
+        snCode: device.snCode
+      }, device).then(function (r) {
+        if (r && r.success && r.data && r.data.orderNo) {
+          device.activeOrder = { orderNo: String(r.data.orderNo), isOwner: true };
+        }
+      });
+    }
+  });
+}
+function qzxyRefreshDevice(index, quiet) {
+  var device = qzxyFindDevice(index);
+  if (!device) return Promise.resolve();
+  if (!quiet) qzxySetStatus('#qzxy-status', '正在刷新 ' + (device.deviceName || '设备') + '…');
+  var prepare = qzxyDeviceType(device) === '吹风机' && (!device.modes || !device.modes.length)
+    ? qzxyLoadModes(device)
+    : Promise.resolve();
+  return prepare.then(function () { return qzxyQueryDevice(device); }).then(function () {
+    saveQzxyDevices();
+    renderQzxyDevices();
+    if (!quiet) qzxySetStatus('#qzxy-status', '设备状态已刷新');
+  }).catch(function (e) {
+    qzxyHandleError(e, quiet ? '#qzxy-device-status' : '#qzxy-status', '刷新失败：');
+  });
+}
+function refreshQzxyDevices(quiet) {
+  if (!qzxySession) return Promise.resolve();
+  return Promise.all(qzxyDevices.map(function (d, i) {
+    if (d.isBle) return Promise.resolve();
+    return qzxyRefreshDevice(i, true);
+  })).then(function () { saveQzxyDevices(); renderQzxyDevices(); });
+}
+function qzxyLoadModes(device) {
+  if (qzxyDeviceType(device) !== '吹风机') return Promise.resolve();
+  return qzxyFetch('/device/mode/list', 'GET', {
+    smallTypeId: device.smallTypeId,
+    deviceId: device.deviceId
+  }, device).then(function (j) {
+    qzxyAssertOk(j);
+    device.modes = Array.isArray(j.data) ? j.data : [];
+  });
+}
+function qzxyLookupDevice(code) {
+  var variants = qzxyMacVariants(code);
+  if (!variants.length) throw new Error('没有从二维码里找到 12 位设备 MAC');
+  var i = 0;
+  function next() {
+    if (i >= variants.length) throw new Error('没有查到这台设备，请确认二维码属于本校趣智校园设备');
+    var mac = variants[i++];
+    return qzxyFetch('/device/info/mac', 'GET', { macAddress: mac }).then(function (j) {
+      if (j && j.success && j.data && j.data.snCode) return j.data;
+      if (j && j.errorCode === 8) throw new Error('登录已失效，请重新登录');
+      return next();
+    });
+  }
+  return Promise.resolve().then(next);
+}
+function qzxyAddDeviceFromCode(code) {
+  if (!qzxySession) { qzxySetStatus('#qzxy-device-status', '请先登录趣智校园', true); return Promise.resolve(); }
+  var status = '#qzxy-device-status';
+  qzxySetStatus(status, '正在识别设备…');
+  return qzxyLookupDevice(code).then(function (data) {
+    data.macAddress = normalizeQzxyMac(data.macAddress || code);
+    data.state = 'unknown';
+    data.stateText = '状态待查询';
+    var idx = qzxyFindDeviceIndexBySn(data.snCode);
+    if (idx >= 0) qzxyDevices[idx] = data;
+    else qzxyDevices.push(data);
+    saveQzxyDevices();
+    renderQzxyDevices();
+    var added = idx >= 0 ? qzxyDevices[idx] : data;
+    return qzxyLoadModes(added).then(function () { return qzxyQueryDevice(added); }).catch(function () { /* 状态稍后刷新 */ })
+      .then(function () {
+        saveQzxyDevices();
+        renderQzxyDevices();
+        qzxySetStatus(status, '已添加：' + (data.deviceName || data.snCode));
+      });
+  }).catch(function (e) { qzxyHandleError(e, status, '识别失败：'); });
+}
+function qzxyPollResult(device, attempt) {
+  attempt = attempt || 0;
+  return qzxyFetch('/order/tcpDevice/query/downRateResult', 'POST', {
+    snCode: device.snCode
+  }, device).then(function (j) {
+    if (j && !j.success && qzxyAuthExpired(qzxyErrorText(j))) throw new Error(qzxyErrorText(j));
+    var returnedSn = String(j && j.data && j.data.deviceSnCode || '').toUpperCase();
+    var expected = [String(device.snCode || '').toUpperCase(), String(device.macAddress || '').toUpperCase()];
+    var sameDevice = !returnedSn || expected.indexOf(returnedSn) >= 0;
+    if (j && j.success && j.data && j.data.orderNo && sameDevice) {
+      device.state = 'busy';
+      device.stateText = '已启动';
+      device.activeOrder = { orderNo: String(j.data.orderNo), isOwner: true };
+      saveQzxyDevices();
+      renderQzxyDevices();
+      qzxySetStatus('#qzxy-status', '设备已启动。用完记得点「停止使用」。');
+      return true;
+    }
+    if (attempt < 5) {
+      return new Promise(function (resolve) {
+        setTimeout(function () { resolve(qzxyPollResult(device, attempt + 1)); }, 700 + attempt * 350);
+      });
+    }
+    device.state = 'unknown';
+    device.stateText = '启动结果待确认';
+    saveQzxyDevices();
+    renderQzxyDevices();
+    qzxySetStatus('#qzxy-status', '下单请求已发送，但没有确认到订单号。先打开趣智校园核对，不要重复下单。', true);
+    return false;
+  });
+}
+function qzxyStartDevice(index) {
+  var device = qzxyFindDevice(index);
+  if (!device || qzxyBusy) return Promise.resolve();
+  if (device.isBle) { alert('这台设备是蓝牙设备，当前手机网页不支持，请用趣智校园 App 操作。'); return Promise.resolve(); }
+  if (device.activeOrder && device.activeOrder.orderNo) {
+    alert('这台设备已经有进行中的订单，请先停止，避免重复扣费。');
+    return Promise.resolve();
+  }
+  var type = qzxyDeviceType(device);
+  var body = { snCode: device.snCode };
+  var path = '/order/tcpDevice/downRate/rateOrder';
+  var message = '开始使用「' + (device.deviceName || type) + '」？\n\n将按趣智校园实时规则扣费';
+  if (device.withholdMoney != null) message += '，当前预扣 ¥' + Number(device.withholdMoney).toFixed(2);
+  message += '。请确认设备就在你面前。';
+  if (type === '吹风机') {
+    var sel = $('#qzxy-mode-' + index);
+    var mode = (device.modes || []).filter(function (m) { return String(m.modeId) === String(sel && sel.value); })[0];
+    if (!mode) { alert('先选择吹风套餐'); return Promise.resolve(); }
+    path = '/order/tcpDevice/downRate/modeOrder';
+    body.xfModel = mode.modeId;
+    message = '开始使用「' + (device.deviceName || '吹风机') + '」？\n\n' + qzxyModeText(mode) + '\n\n确认后立即下单扣费。';
+  } else {
+    body.xfModel = 0;
+  }
+  if (!confirm(message)) return Promise.resolve();
+  qzxyBusy = true;
+  qzxySetStatus('#qzxy-status', '正在发送启动请求（不会自动重试）…');
+  return qzxyFetch(path, 'POST', body, device).then(function (j) {
+    qzxyAssertOk(j);
+    return qzxyPollResult(device, 0);
+  }).catch(function (e) {
+    qzxyHandleError(e, '#qzxy-status', '启动失败：');
+  }).then(function () { qzxyBusy = false; });
+}
+function qzxyStopDevice(index) {
+  var device = qzxyFindDevice(index);
+  if (!device || qzxyBusy) return Promise.resolve();
+  if (!device.activeOrder || !device.activeOrder.orderNo) {
+    alert('还不知道这笔订单号，请先点「刷新状态」。仍查不到就打开趣智校园核对。');
+    return Promise.resolve();
+  }
+  if (!confirm('停止使用「' + (device.deviceName || '设备') + '」并结算？')) return Promise.resolve();
+  qzxyBusy = true;
+  qzxySetStatus('#qzxy-status', '正在发送停止请求…');
+  return qzxyFetch('/order/tcpDevice/closeOrder', 'POST', {
+    snCode: device.snCode,
+    orderNo: device.activeOrder.orderNo
+  }, device).then(function (j) {
+    qzxyAssertOk(j);
+    device.state = 'unknown';
+    device.stateText = '停止请求已受理';
+    saveQzxyDevices();
+    renderQzxyDevices();
+    qzxySetStatus('#qzxy-status', '停止请求已受理，请过几秒点「刷新状态」确认。');
+  }).catch(function (e) {
+    qzxyHandleError(e, '#qzxy-status', '停止失败：');
+  }).then(function () { qzxyBusy = false; });
+}
+function qzxySendCode() {
+  var phone = ($('#qzxy-phone').value || '').trim();
+  if (!/^\d{11}$/.test(phone)) { alert('请输入 11 位手机号'); return; }
+  var btn = $('#qzxy-send-code');
+  if (btn && btn.disabled) return;
+  if (btn) { btn.disabled = true; btn.textContent = '发送中…'; }
+  qzxySetStatus('#qzxy-status', '正在向 ' + phone + ' 发送验证码…');
+  loadQzxyMd5().then(function () {
+    return qzxyFetch('/user/verification/code/get', 'GET', {
+      telephone: phone,
+      typeId: 3,
+      platform: 1,
+      secret: qzxySmsSecret(phone)
+    }, null, false);
+  }).then(function (j) {
+    qzxyAssertOk(j);
+    qzxySetStatus('#qzxy-status', '验证码已发送，请查看短信');
+    var left = 60;
+    if (qzxySmsTimer) clearInterval(qzxySmsTimer);
+    if (btn) btn.textContent = left + ' 秒后重发';
+    qzxySmsTimer = setInterval(function () {
+      left--;
+      if (left <= 0) {
+        clearInterval(qzxySmsTimer); qzxySmsTimer = null;
+        if (btn) { btn.disabled = false; btn.textContent = '重新发送'; }
+      } else if (btn) btn.textContent = left + ' 秒后重发';
+    }, 1000);
+  }).catch(function (e) {
+    if (btn) { btn.disabled = false; btn.textContent = '重新发送'; }
+    qzxyHandleError(e, '#qzxy-status', '发送失败：');
+  });
+}
+function qzxyLogin() {
+  var phone = ($('#qzxy-phone').value || '').trim();
+  var code = ($('#qzxy-sms-code').value || '').trim();
+  if (!/^\d{11}$/.test(phone)) { alert('请输入 11 位手机号'); return; }
+  if (!code) { alert('请输入短信验证码'); return; }
+  qzxySetStatus('#qzxy-status', '正在登录趣智校园…');
+  qzxyFetch('/user/registerAndLogin', 'POST', {
+    telephone: phone,
+    smsCode: code,
+    type: 5,
+    phoneSystem: 'android',
+    version: QZXY_VERSION
+  }, null, false).then(function (j) {
+    qzxyAssertOk(j);
+    saveQzxySession(j.data || {}, phone);
+    renderQzxyAuth();
+    qzxySetStatus('#qzxy-status', '登录成功，正在读取账户和设备…');
+    return Promise.all([loadQzxyProjects(), qzxyRefreshWallet()]).then(function () {
+      renderQzxyAuth();
+      renderQzxyDevices();
+      refreshQzxyDevices(true);
+      startQzxyTimer();
+      qzxySetStatus('#qzxy-status', '登录成功');
+    });
+  }).catch(function (e) {
+    if (qzxySession && qzxyAuthExpired(e.message)) clearQzxySession();
+    qzxyHandleError(e, '#qzxy-status', '登录失败：');
+  });
+}
+function qzxyLogout() {
+  if (!confirm('退出趣智校园登录？已添加的设备会保留，下次登录后还能继续查看。')) return;
+  clearQzxySession();
+  stopQzxyTimer();
+  renderQzxyAuth();
+  qzxySetStatus('#qzxy-status', '已退出登录');
+}
+function qzxyClearDevices() {
+  if (!qzxyDevices.length) return;
+  if (!confirm('移除全部已添加的趣智校园设备？')) return;
+  qzxyDevices = [];
+  saveQzxyDevices();
+  renderQzxyDevices();
+}
+function decodeQzxyQrFile(file) {
+  if (!file) return Promise.resolve('');
+  if ('BarcodeDetector' in window) {
+    return createImageBitmap(file).then(function (bitmap) {
+      var detector = new BarcodeDetector({ formats: ['qr_code'] });
+      return detector.detect(bitmap).then(function (codes) {
+        if (bitmap.close) bitmap.close();
+        return codes && codes.length ? codes[0].rawValue : '';
+      });
+    });
+  }
+  qzxySetStatus('#qzxy-device-status', '当前浏览器不支持直接扫码，请把二维码原文粘贴到输入框。', true);
+  return Promise.resolve('');
+}
+function startQzxyTimer() {
+  stopQzxyTimer();
+  if (!qzxySession || !qzxyDevices.length) return;
+  qzxyTimer = setInterval(function () { refreshQzxyDevices(true); }, QZXY_REFRESH_MS);
+}
+function stopQzxyTimer() {
+  if (qzxyTimer) { clearInterval(qzxyTimer); qzxyTimer = null; }
+}
+function enterQzxy() {
+  restoreQzxySession();
+  loadQzxyDevices();
+  renderQzxyAuth();
+  renderQzxyDevices();
+  if (!qzxySession) {
+    qzxySetStatus('#qzxy-status', '先用趣智校园绑定手机号接收验证码登录。');
+    return;
+  }
+  qzxySetStatus('#qzxy-status', '正在同步账户信息…');
+  Promise.all([loadQzxyProjects(), qzxyRefreshWallet()]).then(function () {
+    renderQzxyAuth();
+    return refreshQzxyDevices(true);
+  }).then(function () {
+    startQzxyTimer();
+    qzxySetStatus('#qzxy-status', '账户和设备状态已同步');
+  }).catch(function (e) { qzxyHandleError(e, '#qzxy-status', '同步失败：'); });
+}
+
 /* ---------- 切换 / 渲染 ---------- */
 function renderAll() {
   renderToday(); renderSchedule(); renderHomework(); renderGrades(); renderParcels(); renderPower(); renderWash();
 }
 /* 板块结构（方案 B）：底部导航 4 个——今日 / 学习 / 生活 / 我的；
-   子视图归属：课表·作业·成绩属学习；洗衣·快递·电费属生活；
+   子视图归属：课表·作业·成绩属学习；洗衣·趣智设备·快递·电费属生活；
    导入·关于·数据备份属我的。导航高亮跟所属 hub 走。 */
 var HUB_OF = {
   today: 'today', study: 'study', life: 'life', mine: 'mine',
   schedule: 'study', homework: 'study', grades: 'study',
-  laundry: 'life', parcels: 'life', electricity: 'life',
+  laundry: 'life', qzxy: 'life', parcels: 'life', electricity: 'life',
   import: 'mine', about: 'mine', data: 'mine',
   author: 'mine', feedback: 'mine', tip: 'mine'
 };
@@ -823,6 +1445,8 @@ function switchView(name) {
   if (name === 'electricity') { renderPower(); renderWash(); }
   if (name === 'laundry') enterLaundry();
   else stopLaundryTimer(); // 离开洗衣页停掉 60 秒自动刷新
+  if (name === 'qzxy') enterQzxy();
+  else stopQzxyTimer();
   window.scrollTo(0, 0);
 }
 
@@ -969,6 +1593,58 @@ function bindEvents() {
     startLaundryTimer(); // 手动填 id 查点位时同样补开定时器
   });
 
+  /* 趣智校园设备 */
+  $('#qzxy-send-code').addEventListener('click', qzxySendCode);
+  $('#qzxy-login-btn').addEventListener('click', qzxyLogin);
+  $('#qzxy-sms-code').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') qzxyLogin();
+  });
+  $('#qzxy-wallet-refresh').addEventListener('click', function () {
+    qzxySetStatus('#qzxy-status', '正在刷新余额…');
+    qzxyRefreshWallet().then(function () { qzxySetStatus('#qzxy-status', '余额已刷新'); })
+      .catch(function (e) { qzxyHandleError(e, '#qzxy-status', '余额刷新失败：'); });
+  });
+  $('#qzxy-logout').addEventListener('click', qzxyLogout);
+  $('#qzxy-qr-file').addEventListener('change', function (e) {
+    var file = e.target.files[0];
+    if (file) {
+      qzxySetStatus('#qzxy-device-status', '正在识别二维码…');
+      decodeQzxyQrFile(file).then(function (value) {
+        if (!value) return;
+        $('#qzxy-device-code').value = value;
+        return qzxyAddDeviceFromCode(value);
+      }).catch(function (err) {
+        qzxySetStatus('#qzxy-device-status', '二维码识别失败：' + ((err && err.message) || '请粘贴二维码原文'), true);
+      });
+    }
+    e.target.value = '';
+  });
+  $('#qzxy-device-add').addEventListener('click', function () {
+    var code = ($('#qzxy-device-code').value || '').trim();
+    if (!code) { alert('请输入二维码原文或设备 MAC'); return; }
+    qzxyAddDeviceFromCode(code);
+  });
+  $('#qzxy-device-code').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') $('#qzxy-device-add').click();
+  });
+  $('#qzxy-device-clear').addEventListener('click', qzxyClearDevices);
+  $('#qzxy-device-list').addEventListener('click', function (e) {
+    var btn = e.target.closest ? e.target.closest('[data-qzxy-action]') : null;
+    if (!btn) return;
+    var action = btn.getAttribute('data-qzxy-action');
+    var index = parseInt(btn.getAttribute('data-qzxy-index'), 10);
+    if (action === 'start') qzxyStartDevice(index);
+    else if (action === 'stop') qzxyStopDevice(index);
+    else if (action === 'refresh') qzxyRefreshDevice(index, false);
+    else if (action === 'remove') {
+      var device = qzxyFindDevice(index);
+      if (!device || !confirm('移除「' + (device.deviceName || '这台设备') + '」？')) return;
+      qzxyDevices.splice(index, 1);
+      saveQzxyDevices();
+      renderQzxyDevices();
+    }
+  });
+
   $('#feedback-send').addEventListener('click', function () {
     var url = buildFeedbackMailto();
     if (!url) { alert('请先写建议内容'); return; }
@@ -986,6 +1662,7 @@ function bindEvents() {
     e.target.value = '';
   });
   $('#import-ocr-debug-export').addEventListener('click', exportOcrDebugData);
+  $('#import-ocr-debug-copy-btn').addEventListener('click', copyOcrDebugData);
   $('#import-excel-file').addEventListener('change', function (e) {
     var f = e.target.files[0];
     if (f) handleExcelFile(f);
@@ -1270,11 +1947,15 @@ function handleImageFile(file) {
   var rawBox = $('#import-ocr-raw');
   var rawText = $('#import-ocr-text');
   var debugBtn = $('#import-ocr-debug-export');
+  var debugCopy = $('#import-ocr-debug-copy');
+  var debugJson = $('#import-ocr-debug-json');
   status.className = 'status-line';
   status.textContent = '正在加载识别库…';
   rawBox.hidden = true;
   rawText.textContent = '';
   debugBtn.hidden = true;
+  debugCopy.hidden = true;
+  debugJson.value = '';
   lastOcrDebugData = null;
   var reader = new FileReader();
   reader.onload = function () {
@@ -1328,7 +2009,7 @@ function buildOcrDebugData(data, image, parsed) {
   return {
     format: 'luoshitong-ocr-debug',
     schemaVersion: 1,
-    appVersion: '2.4.7',
+    appVersion: '2.5.0',
     exportedAt: new Date().toISOString(),
     language: 'chi_sim+eng',
     image: {
@@ -1352,13 +2033,37 @@ function exportOcrDebugData() {
     alert('还没有可导出的识别数据，请先选一张课表图片并等待识别完成。');
     return;
   }
-  var blob = new Blob([JSON.stringify(lastOcrDebugData, null, 2)], { type: 'application/json' });
+  var jsonText = JSON.stringify(lastOcrDebugData, null, 2);
+  var debugCopy = $('#import-ocr-debug-copy');
+  var debugJson = $('#import-ocr-debug-json');
+  if (debugJson) debugJson.value = jsonText;
+  if (debugCopy) debugCopy.hidden = false;
+  var blob = new Blob([jsonText], { type: 'application/json' });
   var a = document.createElement('a');
   var stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
   a.href = URL.createObjectURL(blob);
   a.download = 'luoshitong-ocr-debug-' + stamp + '.json';
   a.click();
   setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+}
+function copyOcrDebugData() {
+  var box = $('#import-ocr-debug-json');
+  if (!box || !box.value) { alert('还没有可复制的识别数据'); return; }
+  var done = function () {
+    var btn = $('#import-ocr-debug-copy-btn');
+    if (btn) btn.textContent = '已复制 JSON';
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(box.value).then(done).catch(function () {
+      box.focus(); box.select();
+      if (document.execCommand) document.execCommand('copy');
+      done();
+    });
+  } else {
+    box.focus(); box.select();
+    if (document.execCommand) document.execCommand('copy');
+    done();
+  }
 }
 
 /* OCR 结果解析：尽力而为，一定会错，靠核对列表兜底。
@@ -1405,6 +2110,38 @@ function parseOcrResult(data) {
       } else if (cells[key].replace(/\s+/g, '').length > 1) {
         unparsed.push({ row: +parts[1], text: cells[key].replace(/\n/g, ' / ') });
       }
+    });
+    /* 同一门课在一周内可能重复出现，OCR 往往只在其中一格认出了老师。
+       只在课程名完全一致时共享，避免把相邻格老师横向污染过去。 */
+    function teacherCourseKey(s) {
+      return String(s || '').replace(/\s+/g, '').replace(/[（(].*$/, '').replace(/[|“”"'、，,。:：;；]/g, '');
+    }
+    function teacherCoursesAlike(a, b) {
+      a = teacherCourseKey(a); b = teacherCourseKey(b);
+      if (!a || !b) return false;
+      if (a === b) return true;
+      if (a.indexOf(b) >= 0 || b.indexOf(a) >= 0) return Math.min(a.length, b.length) >= 4;
+      if (Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 5) return false;
+      var p = 0;
+      while (p < a.length && p < b.length && a.charAt(p) === b.charAt(p)) p++;
+      var sa = p, sb = p;
+      if (a.length > b.length) sa++;
+      else if (b.length > a.length) sb++;
+      else { sa++; sb++; }
+      return a.slice(sa) === b.slice(sb);
+    }
+    var teacherByName = {};
+    courses.forEach(function (c) {
+      var key = teacherCourseKey(c.name);
+      if (key && c.teacher && !/^待确认/.test(key) && !teacherByName[key]) teacherByName[key] = c.teacher;
+    });
+    courses.forEach(function (c) {
+      var key = teacherCourseKey(c.name);
+      if (c.teacher) return;
+      Object.keys(teacherByName).some(function (other) {
+        if (teacherCoursesAlike(key, other)) { c.teacher = teacherByName[other]; return true; }
+        return false;
+      });
     });
   }
   return { courses: courses, unparsed: unparsed, colCount: cols.length, rowCount: rows.length };
@@ -1501,6 +2238,131 @@ function calibrateOcrColumns(words, lines, cols) {
   if (!(headerStep > 0)) return cols;
   var headerCy = Math.min.apply(null, cols.map(function (c) { return c.cy; }));
   var ws = words || [];
+
+  /* v2.5.0：真实课表列宽不一定相等（周六、周日可能只有前五列的一半宽）。
+     先按真实行锚点把正文词分到 5 行，再统计每行词块之间的竖向空隙。跨行反复出现、
+     且前后词块较宽的“空缝”就是列边界；已直接认出的连续表头用相邻中心中点补边界。
+     这比“列中心等差”和“按表头间距外推”更接近真实表格。 */
+  function calibrateByBodyGaps() {
+    var bodyRows = detectOcrRowsByLineAnchors(lines, cols);
+    if (!bodyRows || bodyRows.length < 4) return null;
+    var direct = cols.filter(function (c) { return c.direct; }).sort(function (a, b) { return a.weekday - b.weekday; });
+    /* 这条路径专治真实照片里的“只剩五六日能认、末两列明显更窄”。若四个以上表头
+       可认，说明表头和正文足够规则，继续走下面的等距/聚类旧路径，避免把模拟几何
+       或普通截图误切成不等宽列。 */
+    if (direct.length !== 3 || direct[0].weekday !== 5 ||
+      direct[1].weekday !== 6 || direct[2].weekday !== 7) return null;
+    var directGap1 = direct[1].cx - direct[0].cx;
+    var directGap2 = direct[2].cx - direct[1].cx;
+    if (!(directGap1 > 0 && directGap2 > directGap1 * 0.5 && directGap2 < directGap1 * 0.88)) return null;
+    var boundaries = [null, null, null, null, null, null, null, null];
+    var known = {};
+    for (var di = 1; di < direct.length; di++) {
+      if (direct[di].weekday - direct[di - 1].weekday !== 1) continue;
+      var bi = Math.min(6, direct[di - 1].weekday);
+      boundaries[bi] = (direct[di - 1].cx + direct[di].cx) / 2;
+      known[bi] = true;
+    }
+    var lastDirect = direct[direct.length - 1];
+    if (lastDirect.weekday === 7) {
+      var prevDirect = null;
+      for (di = direct.length - 2; di >= 0; di--) {
+        if (direct[di].weekday === 6) { prevDirect = direct[di]; break; }
+      }
+      if (prevDirect) {
+        boundaries[7] = lastDirect.cx + (lastDirect.cx - prevDirect.cx) / 2;
+        known[7] = true;
+      }
+    }
+    var knownBefore = 7;
+    Object.keys(known).forEach(function (k) { knownBefore = Math.min(knownBefore, +k); });
+    if (knownBefore > 6) return null;
+
+    var rowTol = 0;
+    for (var ri = 1; ri < bodyRows.length; ri++) {
+      rowTol += Math.abs(bodyRows[ri].cy - bodyRows[ri - 1].cy);
+    }
+    rowTol = bodyRows.length > 1 ? rowTol / (bodyRows.length - 1) * 0.62 : 60;
+    var minBodyX = 1e9, gapItems = [];
+    bodyRows.forEach(function (row, rowIndex) {
+      var intervals = [];
+      ws.forEach(function (w) {
+        var b = w.bbox || { x0: 0, x1: 0, y0: 0, y1: 0 };
+        var cy = (b.y0 + b.y1) / 2;
+        if (cy <= headerCy + 10 || Math.abs(cy - row.cy) > rowTol) return;
+        if (!(b.x1 > b.x0)) return;
+        minBodyX = Math.min(minBodyX, b.x0);
+        intervals.push({ x0: b.x0, x1: b.x1 });
+      });
+      intervals.sort(function (a, b) { return a.x0 - b.x0; });
+      var merged = [];
+      intervals.forEach(function (it) {
+        var last = merged[merged.length - 1];
+        if (last && it.x0 <= last.x1 + 1) last.x1 = Math.max(last.x1, it.x1);
+        else merged.push({ x0: it.x0, x1: it.x1 });
+      });
+      for (var mi = 1; mi < merged.length; mi++) {
+        var gap = merged[mi].x0 - merged[mi - 1].x1;
+        if (gap >= 4) gapItems.push({ x: (merged[mi - 1].x1 + merged[mi].x0) / 2, gap: gap, row: rowIndex });
+      }
+    });
+    if (!gapItems.length || minBodyX > 1e8) return null;
+    boundaries[0] = Math.max(0, minBodyX - Math.max(2, headerStep * 0.03));
+
+    gapItems.sort(function (a, b) { return a.x - b.x; });
+    var gapClusters = [];
+    gapItems.forEach(function (g) {
+      var c = null;
+      for (var ci = gapClusters.length - 1; ci >= 0; ci--) {
+        if (Math.abs(gapClusters[ci].x - g.x) <= 16) { c = gapClusters[ci]; break; }
+        if (gapClusters[ci].x < g.x - 16) break;
+      }
+      if (!c) { c = { x: g.x, vals: [] }; gapClusters.push(c); }
+      c.vals.push(g);
+      c.x = c.vals.reduce(function (sum, v) { return sum + v.x; }, 0) / c.vals.length;
+    });
+    gapClusters.forEach(function (c) {
+      var rowsUsed = {};
+      c.gapSum = 0;
+      c.vals.forEach(function (v) { rowsUsed[v.row] = true; c.gapSum += Math.min(v.gap, 30); });
+      c.rowCount = Object.keys(rowsUsed).length;
+      c.score = c.rowCount * 100 + Math.min(c.gapSum, 60);
+    });
+
+    var firstKnownX = boundaries[knownBefore];
+    var needLeft = knownBefore - 1;
+    var pool = gapClusters.filter(function (c) {
+      return c.x > boundaries[0] + headerStep * 0.25 && c.x < firstKnownX - headerStep * 0.2;
+    }).sort(function (a, b) { return b.score - a.score; });
+    if (pool.length < needLeft) return null;
+    var selected = pool.slice(0, needLeft).sort(function (a, b) { return a.x - b.x; });
+    for (var si = 0; si < selected.length; si++) boundaries[si + 1] = selected[si].x;
+    if (!boundaries[7]) {
+      var maxBodyX = 0;
+      ws.forEach(function (w) {
+        var b = w.bbox || { x0: 0, x1: 0, y0: 0, y1: 0 };
+        if ((b.y0 + b.y1) / 2 > headerCy + 10) maxBodyX = Math.max(maxBodyX, b.x1);
+      });
+      boundaries[7] = Math.max(maxBodyX, boundaries[6] + headerStep * 0.5);
+    }
+    for (var bi2 = 1; bi2 <= 7; bi2++) {
+      if (!(boundaries[bi2] > boundaries[bi2 - 1] + 20)) return null;
+    }
+    var bodyCenters = [];
+    for (var bi3 = 0; bi3 < 7; bi3++) bodyCenters.push((boundaries[bi3] + boundaries[bi3 + 1]) / 2);
+    return cols.map(function (c) {
+      var nc = {}, key;
+      for (key in c) nc[key] = c[key];
+      var half = (c.x1 - c.x0) / 2;
+      nc.cx = bodyCenters[c.weekday - 1];
+      nc.x0 = nc.cx - half;
+      nc.x1 = nc.cx + half;
+      return nc;
+    });
+  }
+  var bodyCalibrated = calibrateByBodyGaps();
+  if (bodyCalibrated) return bodyCalibrated;
+
   /* 行高估计：正文词 cy 聚类，相邻簇中心间距的中位值；低估时不低于半个表头间距。
      只用于算表头带的上界（表头行 cy + 0.5×行高），把表头行和标题行排除在聚类外。 */
   var cys = [];
@@ -1946,7 +2808,10 @@ function groupOcrWords(words, cols, rows) {
       line.words.push(w);
     });
     out[key] = lines.map(function (l) {
-      return l.words.sort(function (a, b) { return a.x - b.x; }).map(function (w) { return w.text; }).join(' ');
+      var lineText = l.words.sort(function (a, b) { return a.x - b.x; }).map(function (w) { return w.text; }).join(' ');
+      // Tesseract 常把中文人名和课程名拆成单字词。仅压缩同一视觉行里的汉字间空格，
+      // 不跨行拼接，避免把课程名和下一行教师名粘在一起。
+      return lineText.replace(/([\u4e00-\u9fa5])\s+(?=[\u4e00-\u9fa5])/g, '$1');
     }).join('\n');
   });
   return out;
@@ -1955,42 +2820,93 @@ function parseOcrCell(text, weekday, slotFromRow) {
   var lines = String(text || '').split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
   if (!lines.length || !weekday) return null;
   var joined = lines.join(' ');
+  var compactAll = joined.replace(/\s+/g, '');
   /* 周次：先严格匹配，失败再放宽（数字与“周”之间允许夹一个杂字，如真实碎片
      “[5-19 本 周”）；但仍要求末尾是“周”，不会把“[5-6节]”误当周次。周次标
      签统一归一化成 “a-b周”，不带杂字。 */
-  var wm = joined.match(/(\d+)\s*[-~～]\s*(\d+)\s*周/) || joined.match(/(\d+)\s*[-~～]\s*(\d+)\s*.?\s*周/);
+  var weekScan = compactAll.replace(/([-~～])[|/]+(?=\d)/g, '$1').replace(/(\d)[|/]+(?=[-~～])/g, '$1');
+  var wm = weekScan.match(/(\d+)[-~～](\d+).{0,2}周/);
+  if (!wm && weekScan.indexOf('周') >= 0) {
+    var ranges = [], rm;
+    var rangeRe = /(\d+)[-~～](\d+)/g;
+    while ((rm = rangeRe.exec(weekScan))) {
+      var w1 = +rm[1], w2 = +rm[2];
+      if (w1 < 1 || w2 > 30 || w1 >= w2) continue;
+      var nearest = 999;
+      for (var wi = 0; wi < weekScan.length; wi++) {
+        if (weekScan.charAt(wi) === '周') nearest = Math.min(nearest, Math.abs(wi - rm.index));
+      }
+      var suffix = weekScan.slice(rangeRe.lastIndex, rangeRe.lastIndex + 4);
+      ranges.push({ a: w1, b: w2, distance: nearest + (/节/.test(suffix) ? 100 : 0) });
+    }
+    ranges.sort(function (a, b) { return a.distance - b.distance; });
+    if (ranges.length) wm = [String(ranges[0].a) + '-' + ranges[0].b + '周', String(ranges[0].a), String(ranges[0].b)];
+  }
+  if (!wm) {
+    var tRange = weekScan.match(/[tT](\d+)[-~～](\d+)/);
+    if (tRange && +tRange[1] >= 1 && +tRange[2] <= 30) wm = [tRange[0], tRange[1], tRange[2]];
+  }
   var weeksLabel = '';
   if (wm) {
     weeksLabel = wm[1] + '-' + wm[2] + '周';
-    if (/单周/.test(joined)) weeksLabel += '（单周）';
-    else if (/双周/.test(joined)) weeksLabel += '（双周）';
+    var oddOcr = /单周/.test(compactAll) ||
+      (/本/.test(compactAll) && new RegExp('[tT]' + wm[1] + '[-~～]' + wm[2]).test(compactAll));
+    if (oddOcr) weeksLabel += '（单周）';
+    else if (/双周/.test(compactAll)) weeksLabel += '（双周）';
   } else {
-    var single = joined.match(/(\d+)\s*周/);
+    var single = compactAll.match(/(\d+)周/);
     if (single) weeksLabel = single[0];
   }
   var slot = slotFromRow || 0;
-  var sm = joined.match(/\[?\s*(\d+)\s*[-~～]\s*(\d+)\s*节\]?/) || joined.match(/\[?\s*(\d+)\s*[-~～]\s*(\d+)\s*.?\s*节/);
+  var sm = compactAll.match(/\[?(\d+)[-~～](\d+).{0,2}节/) || compactAll.match(/\[?(\d+)[-~～](\d+).{0,1}节/);
   var hasSlotPattern = !!sm;
   if (sm) {
     var first = +sm[1];
     slot = first === 1 ? 1 : first === 3 ? 2 : first === 5 ? 3 : first === 7 ? 4 : first === 9 ? 5 : slot;
   }
   var room = '';
-  lines.forEach(function (ln) { if (!room && /[A-Z]\d/.test(ln)) room = ln; });
-  var clean = lines.filter(function (ln) { return !/[A-Z]\d/.test(ln); }).map(function (ln) {
+  var roomPattern = /(?:[A-Za-z]-?\d+[0-9A-Za-z-]*|[A-Za-z]{2,4}-\d+[0-9A-Za-z-]*)/g;
+  var roomMatches = (compactAll.match(roomPattern) || []).filter(function (v) {
+    return v.indexOf('-') >= 0 || v.length >= 4;
+  });
+  roomMatches.sort(function (a, b) {
+    var ah = a.indexOf('-') >= 0 ? 2 : 0, bh = b.indexOf('-') >= 0 ? 2 : 0;
+    return (bh + Math.min(b.length, 12) / 20) - (ah + Math.min(a.length, 12) / 20);
+  });
+  if (roomMatches.length) {
+    room = roomMatches[0].replace(/^I(?=[A-Z]\d)/, '');
+    if (/^(?:ST0|S0)$/i.test(room)) room = '';
+  }
+  var clean = lines.filter(function (ln) { return !(ln.replace(/\s+/g, '').match(roomPattern) || []).length; }).map(function (ln) {
     /* 只清方括号段和裸写的周次/节次，别贪到前面的教师名。
        旧正则 /\[?[^\]]*周/ 会从行首一路吃到“周”，把同行的教师名也清掉
        （教师和周次在同一行是常态），导致解析出的课全没教师。
        末尾再清残留的孤括号（如被截断的 “[18-19周” 清完剩的 “[”）。
        周次/节次清理同样放宽一个杂字（如“5-19 本 周”），与上面匹配口径一致。 */
-    return ln.replace(/\[[^\]]*\]/g, '').replace(/\d+\s*[-~～]\s*\d+\s*.?\s*周/g, '').replace(/\d+\s*[-~～]\s*\d+\s*.?\s*节/g, '').replace(/[（(]单周[）)]|[（(]双周[）)]|单周|双周/g, '').replace(/[\[\]]/g, '').trim();
+    return ln.replace(/\[[^\]]*\]/g, '').replace(/\d+\s*[-~～]\s*\d+\s*.?\s*周/g, '').replace(/\d+\s*[-~～]\s*\d+\s*.?\s*节/g, '').replace(/[（(]单周[）)]|[（(]双周[）)]|单周|双周/g, '').replace(/[\[\]]/g, '').replace(/^[|“”"'、，,。:：;；\s]+/, '').trim();
   }).filter(Boolean);
   /* 课程名：取第一行含连续 ≥4 个汉字的清理行（旧逻辑固定取 clean[0]，格子第一行
      是碎片时会把碎片当名）；没有则退回 clean[0]。 */
   var name = '';
   clean.forEach(function (ln) { if (!name && /[\u4e00-\u9fa5]{4,}/.test(ln)) name = ln; });
   if (!name) name = clean[0] || '';
+  if (!name && room && slotFromRow) name = '待确认课程';
+  var rawName = name;
+  name = name.replace(/\s+/g, '').replace(/([\u4e00-\u9fa5])[A-Za-z0-9%()]+(?=[\u4e00-\u9fa5])/g, '$1')
+    .replace(/^[^\u4e00-\u9fa5]+/, '').replace(/[|“”]+/g, '')
+    .replace(/[周节]+\s*[）)]?\s*$/, '').trim();
+  if (!/[\u4e00-\u9fa5]{2,}/.test(name)) {
+    if ((room && slotFromRow) || /[A-Za-z]{3,}/.test(rawName)) name = '待确认课程';
+    else return null;
+  }
   var teacher = '';
+  function cleanTeacherCandidate(candidate) {
+    candidate = String(candidate || '').replace(/(?:基础部|教师|老师)$/g, '');
+    if (name && candidate.charAt(0) === name.slice(-1)) candidate = candidate.slice(1);
+    candidate = candidate.replace(/^[节周单双本]+/g, '');
+    if (/(?:专业|学院|年级|班级|实训室|教研室)$/.test(candidate)) return '';
+    return candidate;
+  }
   if (clean.length > 1 && /^[\u4e00-\u9fa5]{2,4}$/.test(clean[1])) teacher = clean[1];
   if (!teacher) {
     /* 兜底（v2.4.5）：教师常和教室同行（如“张晓丽 K1-505”）被教室过滤整行清掉，
@@ -1999,7 +2915,30 @@ function parseOcrCell(text, weekday, slotFromRow) {
        课程名尾部多吞一个字（如把“基础张晓丽”当成教师）；取到的名若是课程名本身
        或其子串则不要。周次匹配口径与上面一致（放宽一个杂字）。 */
     var tm = joined.match(/(?:^|[^\u4e00-\u9fa5])([\u4e00-\u9fa5]{2,4})\s*[\[\(]?\s*\d+\s*[-~～]\s*\d+\s*.?\s*周/);
-    if (tm && tm[1] !== name && name.indexOf(tm[1]) < 0) teacher = tm[1];
+    if (!tm && !wm) tm = joined.match(/(?:^|[^\u4e00-\u9fa5])([\u4e00-\u9fa5]{2,4})\s*[\[\(]?\s*\d+\s*[-~～]\s*\d+/);
+    var tmClean = tm ? cleanTeacherCandidate(tm[1]) : '';
+    if (tmClean && tmClean !== name && name.indexOf(tmClean) < 0) teacher = tmClean;
+  }
+  if (!teacher) {
+    /* 周次碎片被拆成 “[5-|19周” 时，散落空格会挡住上面的正则。改在去空白的
+       文本里找紧邻任一数字区间的最后一个中文片段，并去掉常见的部门后缀。 */
+    if (wm) {
+      var teacherScan = weekScan.replace(/([\u4e00-\u9fa5])[\]\[|/【】]+(?=[\u4e00-\u9fa5])/g, '$1');
+      var weekNeedle = String(wm[1]) + '-' + String(wm[2]);
+      var weekAt = teacherScan.indexOf(weekNeedle);
+      if (weekAt >= 0) {
+        var beforeWeek = teacherScan.slice(Math.max(0, weekAt - 36), weekAt);
+        var beforeRuns = beforeWeek.match(/[\u4e00-\u9fa5]{2,8}/g) || [];
+        var afterWeekNoise = (beforeWeek.split(/[周节]/).pop() || '')
+          .replace(/^[^\u4e00-\u9fa5]+|[^\u4e00-\u9fa5]+$/g, '');
+        if (/^[\u4e00-\u9fa5]{2,8}$/.test(afterWeekNoise)) beforeRuns.push(afterWeekNoise);
+        for (var ti = beforeRuns.length - 1; ti >= 0; ti--) {
+          var candidate = cleanTeacherCandidate(beforeRuns[ti]);
+          if (candidate.length < 2 || candidate.length > 4) continue;
+          if (candidate !== name && name.indexOf(candidate) < 0) { teacher = candidate; break; }
+        }
+      }
+    }
   }
   if (!name) return null;
   if (!weeksLabel) {

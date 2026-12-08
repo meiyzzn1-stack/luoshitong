@@ -6,7 +6,7 @@
 <meta name="description" content="漯食通：漯河食品工程职业大学校园助手——课表、作业、成绩、快递、电费洗衣，一站搞定。开源、无广告、数据只存在你手机里。">
 <title>漯食通 · 漯河食品工程职业大学</title>
 <link rel="icon" type="image/webp" href="assets/naiwa.webp">
-<link rel="stylesheet" href="styles.css?v=2.4.7">
+<link rel="stylesheet" href="styles.css?v=2.5.0">
 </head>
 <body>
 <header class="app-header">
@@ -121,6 +121,10 @@
       <h2>🧺 洗衣</h2>
       <p class="muted">洗衣机 · 洗鞋机 · 烘干机实时状态</p>
     </div>
+    <div class="card hub-card" data-goto="qzxy">
+      <h2>🚿 趣智校园设备</h2>
+      <p class="muted">饮水机 · 吹风机 · 热水器，扫码识别后查看和操作</p>
+    </div>
     <div class="card hub-card" data-goto="parcels">
       <h2>📦 快递</h2>
       <p class="muted">取件码备忘，到驿站前先记下来</p>
@@ -141,9 +145,8 @@
     <button class="btn btn-small back-btn" data-back="life" type="button">‹ 返回生活</button>
     <div class="card" id="power-card"></div>
     <div class="card">
-      <h2>🧺 海乐洗衣 · 饮水 · 淋浴</h2>
-      <p class="muted">洗衣机实时空闲状态去「洗衣」页看（直接调海乐公开接口）；饮水、淋浴、吹风、干洗走学校「海乐生活」微信小程序，扫码用设备。下面是消费手动记账。</p>
-      <p class="muted">打开方式：微信搜索「海乐生活」小程序 → 扫码用设备。</p>
+      <h2>🧺 洗衣与校园设备消费</h2>
+      <p class="muted">洗衣机实时空闲状态去「洗衣」页看；饮水、吹风、淋浴和洗烘去「趣智校园设备」页扫码接入。下面是这些服务的消费手动记账。</p>
       <form id="wash-form" class="form-inline">
         <select id="wash-type">
           <option>洗烘</option><option>饮水</option><option>淋浴</option><option>吹风</option><option>干洗</option>
@@ -188,7 +191,7 @@
           <div class="muted">漯食通是咱学校学生自做的开源校园助手，一个页面搞定课表、作业、成绩、快递、电费洗衣。</div>
         </div>
       </div>
-      <p class="muted">版本 v2.4.7 · 开源协议 MIT · <a href="https://github.com/meiyzzn1-stack/luoshitong" target="_blank" rel="noopener">GitHub 仓库</a></p>
+      <p class="muted">版本 v2.5.0 · 开源协议 MIT · <a href="https://github.com/meiyzzn1-stack/luoshitong" target="_blank" rel="noopener">GitHub 仓库</a></p>
     </div>
     <div class="card hub-card" data-goto="feedback">
       <h2>💬 建议反馈</h2>
@@ -243,7 +246,7 @@
       <h2>ℹ️ 关于漯食通</h2>
       <p class="muted">漯食通是漯河食品工程职业大学学生自做的开源校园助手：课表、作业、成绩、快递、电费洗衣，一个页面全搞定。无广告，不收集数据。</p>
       <p class="muted">开源协议 MIT。欢迎校友一起改、一起加自己学校：新班级课表去「导入」页用图片、手动或 Excel 三种方式加；想进仓库的班级列表，把导出的 JSON 发给站长或直接提 PR。</p>
-      <p class="muted">注意：教务系统、金雀电费不向学生开放接口，本站不做实时同步；电费、洗衣消费记录均为手动记账。洗衣机空闲状态走海乐公开接口，在「洗衣」页实时查（从你手机直接调）。</p>
+      <p class="muted">注意：教务系统、金雀电费不向学生开放接口，本站不做实时同步；电费、洗衣消费记录均为手动记账。洗衣机空闲状态走海乐公开接口，在「洗衣」页实时查；趣智校园的饮水机、吹风机、热水器在专用页面登录后从你手机直接调。</p>
     </div>
   </section>
 
@@ -286,6 +289,11 @@
       <div id="import-image-preview"></div>
       <div class="status-line" id="import-image-status"></div>
       <button class="btn btn-small" id="import-ocr-debug-export" type="button" hidden>导出识别数据（JSON）</button>
+      <div id="import-ocr-debug-copy" hidden>
+        <p class="hint">如果手机文件里找不到下载的 JSON，直接复制下面全文发给开发者。</p>
+        <textarea class="ocr-json-text" id="import-ocr-debug-json" readonly></textarea>
+        <button class="btn btn-small" id="import-ocr-debug-copy-btn" type="button">复制识别数据 JSON</button>
+      </div>
       <details id="import-ocr-raw" hidden>
         <summary>识别到的原始文字（点开看）</summary>
         <pre class="ocr-raw" id="import-ocr-text"></pre>
@@ -389,6 +397,56 @@
     </div>
     <div id="laundry-result"></div>
   </section>
+
+  <!-- 趣智校园设备 -->
+  <section id="view-qzxy" class="view">
+    <button class="btn btn-small back-btn" data-back="life" type="button">‹ 返回生活</button>
+    <div class="card">
+      <h2>🚿 趣智校园设备</h2>
+      <p class="muted">支持公寓澡堂热水器、直饮水机和联网吹风机。页面直接连接趣智校园官方接口；手机号、验证码和登录令牌不会上传到漯食通服务器，登录令牌只在当前浏览器标签页有效。</p>
+      <div id="qzxy-login">
+        <label>手机号
+          <input id="qzxy-phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="11" placeholder="趣智校园绑定手机号">
+        </label>
+        <label>短信验证码
+          <div class="qzxy-code-row">
+            <input id="qzxy-sms-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="收到的验证码">
+            <button class="btn" id="qzxy-send-code" type="button">发送验证码</button>
+          </div>
+        </label>
+        <button class="btn btn-primary" id="qzxy-login-btn" type="button">登录趣智校园</button>
+      </div>
+      <div id="qzxy-session" hidden>
+        <p id="qzxy-account" class="muted"></p>
+        <div class="btn-row">
+          <button class="btn" id="qzxy-wallet-refresh" type="button">刷新余额</button>
+          <button class="btn btn-danger" id="qzxy-logout" type="button">退出登录</button>
+        </div>
+      </div>
+      <div class="status-line" id="qzxy-status"></div>
+    </div>
+
+    <div id="qzxy-main" hidden>
+      <div class="card">
+        <h2>添加设备</h2>
+        <p class="muted">扫描设备上的二维码，或者手动粘贴二维码原文 / 12 位设备 MAC。每台设备只需添加一次。</p>
+        <div class="btn-row">
+          <input type="file" id="qzxy-qr-file" accept="image/*" capture="environment" hidden>
+          <label class="btn" for="qzxy-qr-file">📷 拍照识别二维码</label>
+          <button class="btn" id="qzxy-device-clear" type="button">清空已添加设备</button>
+        </div>
+        <label>二维码原文或 MAC
+          <input id="qzxy-device-code" type="text" autocomplete="off" placeholder="如 KLCXKJ-Water,M,C47FFFFFFFFF">
+        </label>
+        <button class="btn btn-primary" id="qzxy-device-add" type="button">识别并添加</button>
+        <div class="status-line" id="qzxy-device-status"></div>
+      </div>
+      <div id="qzxy-device-list"></div>
+      <div class="card">
+        <p class="hint">会扣费的操作必须二次确认。页面不会自动重试下单；网络状态不明时先打开趣智校园核对订单，避免重复扣费。</p>
+      </div>
+    </div>
+  </section>
 </main>
 
 <nav class="tabbar" id="tabbar">
@@ -399,6 +457,6 @@
 </nav>
 
 <div id="modal-root"></div>
-<script src="app.js?v=2.4.7"></script>
+<script src="app.js?v=2.5.0"></script>
 </body>
 </html>
