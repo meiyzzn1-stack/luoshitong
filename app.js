@@ -1,4 +1,4 @@
-/* 漯食通 v2.5.9 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
+/* 漯食通 v2.5.10 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -662,6 +662,48 @@ function renderParcels() {
 }
 
 /* ---------- 生活：电费 ---------- */
+var POWER_PLATFORM_URL = 'https://www.jinquedq.com/node/web/wechat/personal/deviceElecWeb';
+
+function isWechatBrowser() {
+  return /MicroMessenger/i.test((navigator && navigator.userAgent) || '');
+}
+
+function formatPowerUpdatedAt(value) {
+  if (!value) return '';
+  var date = new Date(value);
+  if (isNaN(date.getTime())) return '';
+  try {
+    return date.toLocaleString('zh-CN', {
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hour12: false
+    });
+  } catch (e) {
+    return date.toISOString().slice(0, 16).replace('T', ' ');
+  }
+}
+
+function copyPowerPlatformLink() {
+  var box = $('#power-platform-url');
+  if (!box) return;
+  var done = function () {
+    var btn = $('#power-platform-copy');
+    if (btn) btn.textContent = '已复制链接';
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(POWER_PLATFORM_URL).then(done).catch(function () {
+      box.focus();
+      if (box.select) box.select();
+      if (document.execCommand) document.execCommand('copy');
+      done();
+    });
+  } else {
+    box.focus();
+    if (box.select) box.select();
+    if (document.execCommand) document.execCommand('copy');
+    done();
+  }
+}
+
 function renderPower() {
   var card = $('#power-card');
   var pw = DB.power;
@@ -674,12 +716,28 @@ function renderPower() {
   var months = Object.keys(byMonth).sort().map(function (m) { return m + ' ' + byMonth[m] + '度'; }).join(' · ');
   var warn = (pw.balance != null && pw.balance < pw.threshold)
     ? '<div class="warn">⚠️ 余额 ' + pw.balance + ' 度，低于提醒线 ' + pw.threshold + ' 度，记得去金雀充点电。</div>' : '';
+  var inWechat = isWechatBrowser();
+  var updated = formatPowerUpdatedAt(pw.balanceUpdatedAt);
+  var platformAction = (inWechat
+    ? '<a class="btn btn-primary" id="power-platform-open" href="' + POWER_PLATFORM_URL + '" target="_blank" rel="noopener">打开官方平台</a>'
+    : '') +
+    '<button class="btn' + (inWechat ? '' : ' btn-primary') + '" id="power-platform-copy" type="button">' +
+    (inWechat ? '复制官方链接' : '复制链接到微信打开') + '</button>';
   card.innerHTML = '<h2>⚡ 金雀电费</h2>' +
-    '<p class="muted">宿舍电费走「金雀智能充电物联平台」App / 扫码充电。本站不接它的数据，余额和购电记录自己填。</p>' +
+    '<div class="power-mode">' +
+    '<div class="power-mode-head"><span class="pill">方案 3 · 临时</span><strong>官方入口 + 手动记录</strong></div>' +
+    '<p class="muted">平台登录只在微信内有效，漯食通暂不读取平台账号，也不会把手动余额冒充成实时数据。</p>' +
+    '<input class="power-platform-url" id="power-platform-url" type="text" readonly aria-label="智能充电物联平台官方链接" value="' + POWER_PLATFORM_URL + '">' +
+    '<div class="btn-row">' + platformAction + '</div>' +
+    '<p class="hint">' + (inWechat
+      ? '已检测到微信浏览器：点“打开官方平台”，进入账号管理查看电表；查到后回这里手填余额。'
+      : '当前不在微信内：先复制链接，再打开微信粘贴访问；普通浏览器登录不了这个电表页。') + '</p>' +
+    '</div>' +
     '<div class="power-balance"><span class="muted">当前余额</span><span class="big accent">' +
     (pw.balance == null ? '未设置' : pw.balance + ' 度') + '</span>' +
     '<input id="power-balance" type="number" min="0" step="1" placeholder="输入余额（度）" style="max-width:150px">' +
     '<button class="btn btn-small" id="power-balance-save">保存余额</button></div>' +
+    '<p class="hint">' + (updated ? '余额上次手动更新：' + esc(updated) : '余额尚未手动更新') + '</p>' +
     '<div class="power-balance" style="margin-top:8px"><span class="muted">低余额提醒线</span>' +
     '<input id="power-threshold" type="number" min="0" step="5" value="' + pw.threshold + '" style="max-width:90px">' +
     '<span class="muted">度</span><button class="btn btn-small" id="power-threshold-save">保存</button></div>' +
@@ -693,10 +751,13 @@ function renderPower() {
       return '<div class="log-row"><span>' + esc(r.date) + ' · ' + esc(r.note || '购电') + '</span><span><b>' + r.kwh + ' 度</b> ' +
         '<button class="btn btn-small" data-power-del="' + r.id + '">删除</button></span></div>';
     }).join('') + '</div>';
+  $('#power-platform-copy').addEventListener('click', copyPowerPlatformLink);
   $('#power-balance-save').addEventListener('click', function () {
     var v = parseFloat($('#power-balance').value);
     if (isNaN(v) || v < 0) { alert('请输入正确的余额度数'); return; }
-    pw.balance = v; saveDB(); renderPower();
+    pw.balance = v;
+    pw.balanceUpdatedAt = new Date().toISOString();
+    saveDB(); renderPower();
   });
   $('#power-threshold-save').addEventListener('click', function () {
     var v = parseFloat($('#power-threshold').value);
@@ -1001,7 +1062,7 @@ var QZXY_VERSION = '6.5.28';
 var QZXY_CONFIG_KEYS = 'module_list,advertise_type,question_list,service_phone_list,banner_list_app,activity_list_app,aliCard_popup_config';
 var CDN_QZXY_MD5 = 'https://cdn.jsdelivr.net/npm/blueimp-md5@2.19.0/js/md5.min.js';
 var CDN_QZXY_MD5_BACKUP = 'https://cdn.bootcdn.net/ajax/libs/blueimp-md5/2.19.0/js/md5.min.js';
-var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.5.9';
+var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.5.10';
 var QZXY_SESSION_KEY = 'luoshitong_qzxy_session';
 var QZXY_DEVICES_KEY = 'luoshitong_qzxy_devices';
 var QZXY_REFRESH_MS = 30000;
@@ -2017,8 +2078,8 @@ var CDN_XLSX = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
    起因：手机上 cdn.jsdelivr.net 主脚本直接加载失败，整条识别链就断了。 */
 var TESS_RUNTIME_SOURCES = [
   {
-    script: 'assets/tesseract.min.js?v=2.5.9',
-    workerPath: 'assets/tesseract-worker.min.js?v=2.5.9'
+    script: 'assets/tesseract.min.js?v=2.5.10',
+    workerPath: 'assets/tesseract-worker.min.js?v=2.5.10'
   },
   {
     script: 'https://fastly.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
@@ -2516,7 +2577,7 @@ function buildOcrDebugData(data, image, parsed) {
   return {
     format: 'luoshitong-ocr-debug',
     schemaVersion: 1,
-    appVersion: '2.5.9',
+    appVersion: '2.5.10',
     exportedAt: new Date().toISOString(),
     language: 'chi_sim+eng',
     image: {

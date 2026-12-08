@@ -235,6 +235,10 @@ input, select {
 
 .warn { background: #fdecec; border: 1px solid #f3c1c1; color: var(--danger); border-radius: 10px; padding: 8px 12px; font-size: 13px; margin: 8px 0; }
 .power-balance { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.power-mode { margin: 10px 0 12px; padding: 12px; border: 1px solid #ecd8bf; border-radius: 12px; background: #fffaf4; }
+.power-mode-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.power-mode .power-platform-url { margin: 8px 0; padding: 7px 9px; color: var(--muted); background: #fff; font-size: 11px; }
+.power-mode .btn-row { margin-top: 8px; }
 .log-row { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px dashed var(--line); font-size: 14px; }
 .log-row:last-child { border-bottom: none; }
 
