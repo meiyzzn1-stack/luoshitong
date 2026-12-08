@@ -1,2 +1,22 @@
-{"classes":[{"classNo":2,"college":"经济管理学院","file":"timetable-2026-dianshang-2.json","grade":"2026级","id":"2026-dianshang-2","major":"电子商务（本科）","name":"2026级电子商务本科2班"}]}
-
+{
+  "classes": [
+    {
+      "classNo": 1,
+      "college": "经济管理学院",
+      "file": "timetable-2026-dianshang-1.json",
+      "grade": "2026级",
+      "id": "2026-dianshang-1",
+      "major": "电子商务（本科）",
+      "name": "2026级电子商务本科1班"
+    },
+    {
+      "classNo": 2,
+      "college": "经济管理学院",
+      "file": "timetable-2026-dianshang-2.json",
+      "grade": "2026级",
+      "id": "2026-dianshang-2",
+      "major": "电子商务（本科）",
+      "name": "2026级电子商务本科2班"
+    }
+  ]
+}
