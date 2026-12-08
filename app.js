@@ -1,4 +1,4 @@
-/* 漯食通 v2.6.8 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
+/* 漯食通 v2.6.9 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -13,7 +13,9 @@ var CLASSES = [];       // 仓库里的班级 (data/classes.json)
 var ONBOARDING_CATALOG = { classCount: 20, grade: '2026级', colleges: [] };
 var LOCAL_CLASSES = []; // 本地导入的班级 [{id, name, data}]
 var currentClassId = null;
-var classLoadFailed = false; // 已选的班课表文件加载失败时为 true（这时才显示加载失败提示）
+var classLoadFailed = false;
+var currentViewName = 'today';
+var authorReturnView = 'today'; // 已选的班课表文件加载失败时为 true（这时才显示加载失败提示）
 
 var $ = function (s) { return document.querySelector(s); };
 var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
@@ -59,11 +61,7 @@ function defaultDB() {
     parcels: [],
     power: {
       balance: null, threshold: 20,
-      log: [
-        { id: 'pw1', date: '2026-10-07', kwh: 100, note: '购电' },
-        { id: 'pw2', date: '2026-11-05', kwh: 80, note: '购电' },
-        { id: 'pw3', date: '2026-11-28', kwh: 60, note: '购电' }
-      ]
+      log: []
     },
     washLog: []
   };
@@ -230,43 +228,66 @@ function onboardingChosenClass() {
   });
   return found;
 }
+function onboardingAvailableCount(college, major) {
+  return onboardingEntries().filter(function (c) {
+    return c.college === college && (!major || c.major === major);
+  }).length;
+}
 function renderOnboarding() {
   var overlay = $('#onboarding');
   if (!overlay || overlay.hidden) return;
   var step = onboardingState.step;
   $('#onboarding-progress').textContent = '第 ' + step + ' / 3 步';
   $('#onboarding-desc').textContent = step === 1
-    ? '先选你的学院，后面只会显示对应专业。'
+    ? '先选你的学院，后面只会显示对应专业。标「已有课表」的选完直接能用。'
     : step === 2
       ? (onboardingState.college + ' · 选择专业')
       : (onboardingState.college + ' · ' + onboardingState.major + ' · 选择班级');
   var options = $('#onboarding-options');
   var html = '';
   if (step === 1) {
-    onboardingColleges().forEach(function (college) {
+    var colleges = onboardingColleges().map(function (college) {
       var count = 0;
       onboardingMajorsFor(college).forEach(function (major) {
         count += onboardingClassesFor(college, major).length;
       });
-      html += '<button class="onboarding-option' + (onboardingState.college === college ? ' selected' : '') +
-        '" type="button" data-onb-college="' + esc(college) + '"><strong>' + esc(college) +
-        '</strong><small>' + count + ' 个可选班级</small></button>';
+      return { name: college, count: count, ready: onboardingAvailableCount(college) };
+    }).filter(function (c) { return c.count > 0; });
+    colleges.sort(function (a, b) { return b.ready - a.ready; });
+    colleges.forEach(function (c) {
+      html += '<button class="onboarding-option' + (onboardingState.college === c.name ? ' selected' : '') +
+        '" type="button" data-onb-college="' + esc(c.name) + '"><strong>' + esc(c.name) +
+        (c.ready ? ' <span class="onb-ready">已有课表</span>' : '') +
+        '</strong><small>' + c.count + ' 个可选班级</small></button>';
     });
   } else if (step === 2) {
-    onboardingMajorsFor(onboardingState.college).forEach(function (major) {
-      var count = onboardingClassesFor(onboardingState.college, major).length;
-      html += '<button class="onboarding-option' + (onboardingState.major === major ? ' selected' : '') +
-        '" type="button" data-onb-major="' + esc(major) + '"><strong>' + esc(major) +
-        '</strong><small>' + count + ' 个班级</small></button>';
+    var majors = onboardingMajorsFor(onboardingState.college).map(function (major) {
+      return { name: major, count: onboardingClassesFor(onboardingState.college, major).length,
+        ready: onboardingAvailableCount(onboardingState.college, major) };
+    });
+    majors.sort(function (a, b) { return b.ready - a.ready; });
+    majors.forEach(function (m) {
+      html += '<button class="onboarding-option' + (onboardingState.major === m.name ? ' selected' : '') +
+        '" type="button" data-onb-major="' + esc(m.name) + '"><strong>' + esc(m.name) +
+        (m.ready ? ' <span class="onb-ready">已有课表</span>' : '') +
+        '</strong><small>' + m.count + ' 个班级</small></button>';
     });
   } else {
-    onboardingClassesFor(onboardingState.college, onboardingState.major).forEach(function (cls) {
+    var classes = onboardingClassesFor(onboardingState.college, onboardingState.major).slice();
+    classes.sort(function (a, b) { return (b.available ? 1 : 0) - (a.available ? 1 : 0); });
+    classes.forEach(function (cls) {
       html += '<button class="onboarding-option' + (onboardingState.classId === cls.id ? ' selected' : '') +
         '" type="button" data-onb-class="' + esc(cls.id) + '"><strong>' + esc(cls.name) +
-        '</strong><small>' + esc(cls.grade || '') + '</small></button>';
+        (cls.available ? ' <span class="onb-ready">已有课表</span>' : '') +
+        '</strong><small>' + esc(cls.grade || '') + (cls.available ? ' · 选完直接看课表' : ' · 选完导入自己课表') + '</small></button>';
     });
   }
   options.innerHTML = html || '<div class="empty">暂时没有匹配的班级，可以先跳过，稍后手动导入课表。</div>';
+  var search = $('#onboarding-search');
+  if (search) {
+    search.value = '';
+    search.placeholder = step === 1 ? '搜学院，如：经济管理' : step === 2 ? '搜专业，如：电子商务' : '搜班级，如：2班';
+  }
   $('#onboarding-back').disabled = step === 1;
   var next = $('#onboarding-next');
   next.textContent = step === 3 ? '进入漯食通' : '下一步';
@@ -297,8 +318,12 @@ function dismissOnboarding(skipped) {
   if (!chosen.available || !findClass(chosen.id)) {
     var input = $('#import-class-name');
     if (input) input.value = chosen.name;
+    var pending = $('#import-pending');
+    if (pending) {
+      pending.hidden = false;
+      pending.textContent = '已选择「' + chosen.name + '」，这个班还没有现成课表。用下面的图片 / Excel 导入或手动录入，保存后就能在今日和课表页看到。';
+    }
     switchView('import');
-    alert('已选择「' + chosen.name + '」。这个班还没有课表，请用图片/Excel 导入或手动录入。');
     return;
   }
   loadClass(chosen.id).then(function () {
@@ -908,6 +933,8 @@ var laundryPoints = [];            // nearPosition 返回的点位 [{id, name, i
 var laundryPointId = null;         // 未选时为 null：新访客不默认任何楼层
 var laundryTimer = null;
 var laundryBusy = false;
+var laundryPointsPromise = null; // 点位列表请求进行中时复用，避免重复发 nearPosition
+var laundryPointsAttempted = false; // 自动进页只拉一次，失败不自动重试（手动刷新可重试）
 
 function friendlyHaierError(e) {
   var m = (e && e.message) || String(e || '未知错误');
@@ -958,7 +985,9 @@ function readLaundryCache() {
   return null;
 }
 function loadLaundryPoints() {
-  return haierFetch('position/nearPosition', { lng: 113.98402, lat: 33.63332, page: 1, pageSize: 100 })
+  if (laundryPointsPromise) return laundryPointsPromise;
+  laundryPointsAttempted = true;
+  laundryPointsPromise = haierFetch('position/nearPosition', { lng: 113.98402, lat: 33.63332, page: 1, pageSize: 100 })
     .then(function (j) {
       if (!j || j.code !== 0 || !j.data || !Array.isArray(j.data.items)) {
         throw new Error('接口返回异常（code ' + (j && j.code) + '）');
@@ -971,7 +1000,9 @@ function loadLaundryPoints() {
       var cached = readLaundryCache();
       if (cached) { laundryPoints = cached; return { ok: true, stale: true, error: e }; }
       return { ok: false, stale: false, error: e };
-    });
+    })
+    .then(function (res) { laundryPointsPromise = null; return res; });
+  return laundryPointsPromise;
 }
 function renderLaundryPoints() {
   var sel = $('#laundry-point');
@@ -1138,6 +1169,15 @@ function enterLaundry() {
     startLaundryTimer();
   };
   if (laundryPoints.length) { afterPoints(null); return; }
+  if (laundryPointsAttempted && !laundryPointsPromise) {
+    // 上次自动拉取已失败：不重复发请求，等用户手动点「刷新点位列表」
+    status.className = 'status-line err';
+    status.textContent = '点位列表还没拉到，点「刷新点位列表」重试，或在下面手动填点位 id。';
+    if (fallback) fallback.hidden = false;
+    renderLaundryPoints();
+    if (laundryPointId) { refreshLaundryDevices(true); startLaundryTimer(); }
+    return;
+  }
   status.className = 'status-line';
   status.textContent = '正在拉点位列表…';
   loadLaundryPoints().then(function (res) {
@@ -1165,7 +1205,7 @@ var QZXY_VERSION = '6.5.28';
 var QZXY_CONFIG_KEYS = 'module_list,advertise_type,question_list,service_phone_list,banner_list_app,activity_list_app,aliCard_popup_config';
 var CDN_QZXY_MD5 = 'https://cdn.jsdelivr.net/npm/blueimp-md5@2.19.0/js/md5.min.js';
 var CDN_QZXY_MD5_BACKUP = 'https://cdn.bootcdn.net/ajax/libs/blueimp-md5/2.19.0/js/md5.min.js';
-var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.6.8';
+var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.6.9';
 var QZXY_SESSION_KEY = 'luoshitong_qzxy_session';
 var QZXY_DEVICES_KEY = 'luoshitong_qzxy_devices';
 var QZXY_REFRESH_MS = 30000;
@@ -1868,7 +1908,16 @@ var HUB_OF = {
   author: 'mine', feedback: 'mine', tip: 'mine'
 };
 function switchView(name) {
+  if (name === 'author' && currentViewName !== 'author') {
+    authorReturnView = currentViewName === 'mine' ? 'mine' : 'today';
+    var backBtn = $('#author-back');
+    if (backBtn) {
+      backBtn.setAttribute('data-back', authorReturnView);
+      backBtn.textContent = authorReturnView === 'mine' ? '‹ 返回我的' : '‹ 返回今日';
+    }
+  }
   var apply = function () {
+    currentViewName = name;
     $$('.view').forEach(function (v) { v.classList.toggle('active', v.id === 'view-' + name); });
     var hub = HUB_OF[name] || name;
     $$('#tabbar button').forEach(function (b) {
@@ -1922,8 +1971,8 @@ var mascotDrag = null;
 var mascotSettings = null;
 var mascotMenu = null;
 var MASCOT_IDLE_SRC = 'assets/naiwa.webp';
-var MASCOT_LAUGH_SRC = 'assets/naiwa-laugh.webp?v=2.6.8';
-var MASCOT_LAUGH_AUDIO_SRC = 'assets/naiwa-laugh.mp3?v=2.6.8';
+var MASCOT_LAUGH_SRC = 'assets/naiwa-laugh.webp?v=2.6.9';
+var MASCOT_LAUGH_AUDIO_SRC = 'assets/naiwa-laugh.mp3?v=2.6.9';
 var MASCOT_LAUGH_MS = 17000;
 var mascotLaughing = false;
 var mascotLaughLoading = false;
@@ -1932,6 +1981,8 @@ var mascotLaughTimer = null;
 var mascotLaughImgReady = false;
 var mascotLookTimer = null;
 var mascotLookHold = false;
+var mascotSuppressTapUntil = 0;
+var mascotPointerDownAt = 0;
 function mascotSide() { return $('#brand-side'); }
 function readMascotSettings() {
   try {
@@ -2203,6 +2254,8 @@ function mascotDragEnd(e) {
   }
 }
 function mascotOpenMenu(e) {
+  mascotSuppressTapUntil = Date.now() + 800; // 右键/长按开菜单后，紧随的 pointerup 不算单击
+  if (mascotTapTimer) { clearTimeout(mascotTapTimer); mascotTapTimer = null; mascotLastTapAt = 0; }
   e.preventDefault();
   e.stopPropagation();
   var old = $('.mascot-menu');
@@ -2256,6 +2309,13 @@ function bindEvents() {
   $('#onboarding-skip').addEventListener('click', function () { dismissOnboarding(true); });
   $('#onboarding-back').addEventListener('click', function () { setOnboardingStep(onboardingState.step - 1); });
   $('#onboarding-next').addEventListener('click', onboardingNext);
+  var onbSearch = $('#onboarding-search');
+  if (onbSearch) onbSearch.addEventListener('input', function () {
+    var q = onbSearch.value.trim();
+    $$('#onboarding-options .onboarding-option').forEach(function (b) {
+      b.style.display = (!q || b.textContent.indexOf(q) >= 0) ? '' : 'none';
+    });
+  });
   $('#onboarding-options').addEventListener('click', function (e) {
     var option = e.target.closest ? e.target.closest('.onboarding-option') : null;
     if (!option) return;
@@ -2263,9 +2323,13 @@ function bindEvents() {
       onboardingState.college = option.getAttribute('data-onb-college');
       onboardingState.major = '';
       onboardingState.classId = '';
+      setOnboardingStep(2);
+      return;
     } else if (option.hasAttribute('data-onb-major')) {
       onboardingState.major = option.getAttribute('data-onb-major');
       onboardingState.classId = '';
+      setOnboardingStep(3);
+      return;
     } else if (option.hasAttribute('data-onb-class')) {
       onboardingState.classId = option.getAttribute('data-onb-class');
     }
@@ -2280,10 +2344,16 @@ function bindEvents() {
     el.addEventListener('click', function () { switchView(el.getAttribute('data-goto')); });
   });
   var mascot = mascotSide();
-  mascot.addEventListener('pointerdown', mascotDragStart);
+  mascot.addEventListener('pointerdown', function (e) {
+    mascotPointerDownAt = Date.now();
+    mascotDragStart(e);
+  });
   mascot.addEventListener('pointerup', function (e) {
     var wasDrag = !!(mascotDrag && mascotDrag.moved);
     mascotDragEnd(e);
+    if (e.button && e.button !== 0) return; // 右键/中键松开不触发单击跳转
+    if (Date.now() < mascotSuppressTapUntil) return; // 长按已开菜单
+    if (e.pointerType === 'touch' && Date.now() - mascotPointerDownAt > 500) return; // 长按
     if (!wasDrag) mascotHandleTap();
   });
   mascot.addEventListener('keydown', function (e) {
@@ -2315,7 +2385,8 @@ function bindEvents() {
     e.preventDefault();
     var title = $('#hw-title').value.trim();
     var deadline = $('#hw-deadline').value;
-    if (!title || !deadline) return;
+    if (!title) { alert('先填作业内容'); return; }
+    if (!deadline) { alert('先选截止时间'); return; }
     DB.homework.push({ id: uid(), course: $('#hw-course').value, title: title, deadline: new Date(deadline).toISOString(), done: false });
     saveDB(); $('#hw-title').value = ''; $('#hw-deadline').value = '';
     renderHomework(); renderToday();
@@ -2324,7 +2395,9 @@ function bindEvents() {
     e.preventDefault();
     var score = parseFloat($('#grade-score').value);
     var credit = parseFloat($('#grade-credit').value);
-    if (isNaN(score) || score < 0 || score > 100 || isNaN(credit) || credit <= 0) { alert('分数填 0–100，学分要大于 0'); return; }
+    if (isNaN(score)) { alert('先填分数'); return; }
+    if (score < 0 || score > 100) { alert('分数要在 0–100 之间'); return; }
+    if (isNaN(credit) || credit <= 0) { alert('学分要大于 0'); return; }
     DB.grades.push({ id: uid(), course: $('#grade-course').value, score: score, credit: credit });
     saveDB(); $('#grade-score').value = ''; $('#grade-credit').value = '';
     renderGrades();
@@ -2338,7 +2411,15 @@ function bindEvents() {
     renderWash();
   });
   $('#btn-export').addEventListener('click', function () {
-    var blob = new Blob([JSON.stringify(DB, null, 2)], { type: 'application/json' });
+    var payload = JSON.parse(JSON.stringify(DB));
+    payload._backup = {
+      app: 'luoshitong', version: 2,
+      classId: currentClassId || null,
+      localClasses: LOCAL_CLASSES,
+      laundryPointId: laundryPointId || null,
+      exportedAt: new Date().toISOString()
+    };
+    var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = 'luoshitong-data.json';
@@ -2354,11 +2435,33 @@ function bindEvents() {
       try {
         var data = JSON.parse(r.result);
         if (!data || typeof data !== 'object' || !Array.isArray(data.homework) || !Array.isArray(data.grades)) throw new Error('bad');
+        var backup = (data._backup && typeof data._backup === 'object') ? data._backup : null;
+        delete data._backup;
         DB = data;
         if (!DB.power) DB.power = defaultDB().power;
         if (!DB.washLog) DB.washLog = [];
         if (!DB.parcels) DB.parcels = [];
-        saveDB(); renderAll();
+        saveDB();
+        if (backup) {
+          if (Array.isArray(backup.localClasses)) {
+            LOCAL_CLASSES = backup.localClasses.filter(function (c) {
+              return c && c.id && c.name && c.data && Array.isArray(c.data.courses);
+            });
+            saveLocalClasses();
+          }
+          if (backup.laundryPointId) {
+            laundryPointId = parseInt(backup.laundryPointId, 10) || null;
+            if (laundryPointId) { try { localStorage.setItem(LS_LAUNDRY_POINT, String(laundryPointId)); } catch (e) { /* 忽略 */ } }
+          }
+          renderClassSelect();
+          if (backup.classId && findClass(backup.classId)) {
+            loadClass(backup.classId).catch(function () { renderAll(); });
+          } else {
+            renderAll();
+          }
+        } else {
+          renderAll();
+        }
         alert('导入成功');
       } catch (err) { alert('导入失败：文件不是漯食通的备份'); }
     };
@@ -2366,9 +2469,28 @@ function bindEvents() {
     e.target.value = '';
   });
   $('#btn-clear').addEventListener('click', function () {
-    if (!confirm('确定清空全部数据吗？作业、成绩、快递、电费记录都会删掉，建议先导出备份。')) return;
+    if (!confirm('确定清空全部数据吗？会删掉：作业、成绩、快递、电费与消费记录、已选班级、本地导入的课表、洗衣点位、奶娃设置，并回到新访客状态。建议先导出备份。')) return;
     DB = defaultDB();
-    saveDB(); renderAll();
+    saveDB();
+    LOCAL_CLASSES = [];
+    laundryPointId = null;
+    laundryPoints = [];
+    laundryPointsAttempted = false;
+    stopLaundryTimer();
+    [LS_LOCAL_CLASSES_KEY, LS_LAUNDRY_POINT, LS_LAUNDRY_POINTS, LS_MASCOT_KEY, LS_ONBOARDING_KEY].forEach(function (k) {
+      try { localStorage.removeItem(k); } catch (e) { /* 忽略 */ }
+    });
+    if (mascotLaughing || mascotLaughLoading) mascotStopLaugh();
+    mascotSettings = readMascotSettings();
+    var side = mascotSide();
+    if (side) {
+      side.classList.remove('floating', 'lying', 'size-small', 'size-large', 'mascot-hidden');
+      side.style.left = ''; side.style.top = ''; side.style.right = ''; side.style.transform = '';
+    }
+    applyMascotSettings();
+    clearClass(); // 清已选班级并重渲染
+    renderLaundryPoints();
+    alert('已清空，回到新访客状态。刷新页面会重新出现新手引导。');
   });
 
   /* 顶栏班级切换 */
@@ -2396,6 +2518,7 @@ function bindEvents() {
     btn.textContent = '刷新中…';
     status.className = 'status-line';
     status.textContent = '正在刷新点位列表…';
+    laundryPointsAttempted = false;
     loadLaundryPoints().then(function (res) {
       btn.disabled = false;
       btn.textContent = '刷新点位列表';
@@ -2556,8 +2679,8 @@ var CDN_XLSX = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
    起因：手机上 cdn.jsdelivr.net 主脚本直接加载失败，整条识别链就断了。 */
 var TESS_RUNTIME_SOURCES = [
   {
-    script: 'assets/tesseract.min.js?v=2.6.8',
-    workerPath: 'assets/tesseract-worker.min.js?v=2.6.8'
+    script: 'assets/tesseract.min.js?v=2.6.9',
+    workerPath: 'assets/tesseract-worker.min.js?v=2.6.9'
   },
   {
     script: 'https://fastly.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
@@ -2957,7 +3080,7 @@ function handleImageFile(file) {
       });
     }).catch(function (e) {
       status.className = 'status-line err';
-      status.textContent = '识别失败：' + (e && e.message ? e.message : '未知错误') + '。可能是网络问题（语言包没下载下来）或图片太大。请重试，或对着图片用「手动输入」。';
+      status.textContent = '识别失败：' + (e && e.message ? e.message : '未知错误') + '。下一步：①连 Wi-Fi 后换一张更清晰的课表截图重试；②还不行就切到「手动输入」一门一门填，填完保存一样能用。';
     });
   };
   reader.onerror = function () {
@@ -3055,7 +3178,7 @@ function buildOcrDebugData(data, image, parsed) {
   return {
     format: 'luoshitong-ocr-debug',
     schemaVersion: 1,
-    appVersion: '2.6.8',
+    appVersion: '2.6.9',
     exportedAt: new Date().toISOString(),
     language: 'chi_sim+eng',
     image: {
@@ -4696,7 +4819,7 @@ function saveImportedClass() {
   var className = $('#import-class-name').value.trim();
   if (!className) { alert('请先填班级名'); return; }
   var valid = validImportRows();
-  if (!valid.length) { alert('核对列表里没有能保存的课：每门课都要有课程名和正确的周次'); return; }
+  if (!valid.length) { alert('核对列表里没有能保存的课：每门课都要有课程名和正确的周次。识别错太多就换一张更清晰的课表截图重拍，或切到「手动输入」一门一门补。'); return; }
   if (valid.length !== importRows.length) {
     if (!confirm('有 ' + (importRows.length - valid.length) + ' 行缺少课程名或周次，保存时会跳过这些行，继续吗？')) return;
   }
@@ -4710,12 +4833,20 @@ function saveImportedClass() {
   } else {
     LOCAL_CLASSES.push({ id: id, name: className, data: data });
   }
+  var savedEntry = existing || LOCAL_CLASSES[LOCAL_CLASSES.length - 1];
+  if (savedEntry && onboardingState.college) {
+    savedEntry.college = onboardingState.college;
+    savedEntry.major = onboardingState.major;
+    savedEntry.grade = ONBOARDING_CATALOG.grade || '';
+  }
   saveLocalClasses();
   renderClassSelect();
   renderLocalClassList();
+  var pending = $('#import-pending');
+  if (pending) pending.hidden = true;
   loadClass(id).then(function () {
-    switchView('schedule');
-    alert('已保存并切换到「' + className + '」');
+    switchView('today'); // 导入成功自动绑定当前班级，回今日页直接看课
+    mascotBurst('课表绑好啦');
   });
 }
 function exportImportedJSON() {

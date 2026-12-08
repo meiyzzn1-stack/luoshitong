@@ -1,5 +1,14 @@
 # 漯食通 v1 · 构建记录（2026-12-07）
 
+## v2.6.9 推广前 QA 全修（2026-12-08）
+
+- 电费：defaultDB power.log 种子 3 条删除（只改默认值，老用户数据不动）。
+- 引导：已有课表学院/专业/班级置顶＋「已有课表」徽标，占位班标注「选完导入自己课表」；0 班学院隐藏；点学院/专业自动下一步；引导卡 flex＋选项区滚动＋按钮 sticky，首屏可见；选占位班跳导入页并显示 #import-pending 提示条（去掉阻塞 alert）。
+- 备份：导出 JSON 顶层保持 DB 字段，另加 _backup{version,classId,localClasses,laundryPointId}；导入恢复本地班级/洗衣点位/已选班级，旧备份无 _backup 照常导入。
+- 分享：OG/Twitter/theme-color/apple-touch-icon 标签，新增 assets/og.png（1200×630）。
+- 小修：hw/grade 表单 novalidate＋明确 alert；打赏码 loading=lazy；奶娃 pointerup 判 button＋长按/菜单抑制单击；创作者中心返回按来源（today/mine）；副标题省略号不被「点我试试」压；nearPosition 请求复用 in-flight 且自动进页只拉一次；清空全部数据真全清（含班级/本地课表/洗衣点位/奶娃/引导记录）并回新访客。
+- localStorage 键名不变；缓存串升到 v2.6.9。
+
 ## v2.6.8 奶娃放大＋点击看向指针（2026-12-08）
 
 - 桌宠三档尺寸上调：小 28→40px、标准 34→52px、大 44→68px；大笑动画 96→140px（小/大档 112/168px，vw 上限防移动端溢出）；拖拽边界按实际尺寸计算。

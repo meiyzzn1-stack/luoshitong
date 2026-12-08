@@ -1098,3 +1098,17 @@ details summary { color: var(--muted); font-size: 10.5px; }
     scroll-behavior: auto !important;
   }
 }
+
+/* v2.6.9 QA 修复：引导按钮常驻可见、已有课表徽标、副标题不被点我试试压住 */
+.onboarding-card { display: flex; flex-direction: column; max-height: calc(100dvh - 36px); }
+.onboarding-options { overflow-y: auto; min-height: 0; }
+.onboarding-actions { position: sticky; bottom: 0; padding-top: 10px; background: inherit; }
+.onb-ready { display: inline-block; vertical-align: 2px; margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-dark); font-size: 11px; font-weight: 700; }
+.brand-text { padding-right: 148px; }
+.brand-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100vw - 210px); }
+#import-pending { padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); color: var(--text); font-size: 13px; }
+
+/* v2.6.9 绑定课表提速：引导搜索 + 导入大入口 */
+#onboarding-search { width: 100%; margin-top: 12px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 14px; background: rgba(255,255,255,.9); font: inherit; }
+#import-subtabs .subtab { min-height: 52px; font-size: 13.5px; line-height: 1.25; font-weight: 650; }
+#import-save { min-height: 52px; font-size: 16px; padding: 12px 22px; }
