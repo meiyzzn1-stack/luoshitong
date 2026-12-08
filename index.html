@@ -6,22 +6,26 @@
 <meta name="description" content="漯食通：漯河食品工程职业大学校园助手——课表、作业、成绩、快递、电费洗衣，一站搞定。开源、无广告、数据只存在你手机里。">
 <title>漯食通 · 漯河食品工程职业大学</title>
 <link rel="icon" type="image/webp" href="assets/naiwa.webp">
-<link rel="stylesheet" href="styles.css?v=2.5.10">
+<link rel="stylesheet" href="styles.css?v=2.6.0">
 </head>
 <body>
 <header class="app-header">
-  <div class="brand-text">
-    <div class="brand">漯食通</div>
-    <div class="brand-sub" id="brand-sub">漯河食品工程职业大学</div>
+  <div class="header-top">
+    <div class="brand-text">
+      <div class="brand"><i class="brand-dot"></i>漯食通</div>
+      <div class="brand-sub" id="brand-sub">漯河食品工程职业大学</div>
+    </div>
+    <div class="brand-side" data-goto="author" role="button" tabindex="0" title="创作者中心">
+      <span class="brand-try">点我试试</span>
+      <img class="brand-logo" src="assets/naiwa.webp" alt="奶娃 · 创作者中心">
+    </div>
+  </div>
+  <div class="header-meta">
     <div class="brand-date" id="header-date">加载中…</div>
-  </div>
-  <div class="brand-side" data-goto="author" role="button" tabindex="0" title="创作者中心">
-    <span class="brand-try">点我试试</span>
-    <img class="brand-logo" src="assets/naiwa.webp" alt="奶娃 · 创作者中心">
-  </div>
-  <div class="class-picker">
-    <label for="class-select">班级</label>
-    <select id="class-select"><option value="">请选择班级</option></select>
+    <div class="class-picker">
+      <label for="class-select">班级</label>
+      <select id="class-select"><option value="">请选择班级</option></select>
+    </div>
   </div>
 </header>
 
@@ -29,7 +33,7 @@
   <div class="onboarding-card" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
     <button class="btn btn-small onboarding-skip" id="onboarding-skip" type="button">跳过引导</button>
     <div class="onboarding-progress" id="onboarding-progress"></div>
-    <h2 id="onboarding-title">👋 欢迎来到漯食通</h2>
+    <h2 id="onboarding-title">欢迎来到漯食通</h2>
     <p class="muted" id="onboarding-desc"></p>
     <div id="onboarding-options" class="onboarding-options"></div>
     <div class="onboarding-actions">
@@ -110,42 +114,72 @@
   </section>
 
   <!-- 学习 -->
-  <section id="view-study" class="view">
-    <div class="card hub-card" data-goto="schedule">
-      <h2>📚 课表</h2>
-      <p class="muted">周课表，点课程看详情（教师、教室、周次）</p>
+  <section id="view-study" class="view view-hub">
+    <div class="view-intro">
+      <div class="view-eyebrow">学习空间</div>
+      <h1>学习</h1>
+      <p>课表、作业与成绩，清楚地放在一起。</p>
     </div>
-    <div class="card hub-card" data-goto="homework">
-      <h2>📝 作业</h2>
-      <p class="muted">记作业、看截止时间、标记已交</p>
+    <div class="hub-grid">
+      <div class="card hub-card" data-goto="schedule">
+        <span class="hub-icon"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg></span>
+        <h2>课表</h2>
+        <p class="muted">周课表、教师、教室和周次</p>
+        <span class="hub-arrow">›</span>
+      </div>
+      <div class="card hub-card" data-goto="homework">
+        <span class="hub-icon"><svg viewBox="0 0 24 24"><path d="M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="m8 13 2.2 2.2L16 9.5"/></svg></span>
+        <h2>作业</h2>
+        <p class="muted">截止时间、待交与已完成</p>
+        <span class="hub-arrow">›</span>
+      </div>
+      <div class="card hub-card" data-goto="grades">
+        <span class="hub-icon"><svg viewBox="0 0 24 24"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/></svg></span>
+        <h2>成绩</h2>
+        <p class="muted">加权均分、总学分和绩点估算</p>
+        <span class="hub-arrow">›</span>
+      </div>
+      <a class="card hub-card" href="https://www.chaoxing.com/" target="_blank" rel="noopener">
+        <span class="hub-icon"><svg viewBox="0 0 24 24"><path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H20v16H7.5A2.5 2.5 0 0 0 5 21.5v-16Z"/><path d="M5 5.5v16"/></svg></span>
+        <h2>学习通</h2>
+        <p class="muted">通知、签到与正式作业入口</p>
+        <span class="hub-arrow">↗</span>
+      </a>
     </div>
-    <div class="card hub-card" data-goto="grades">
-      <h2>🎓 成绩</h2>
-      <p class="muted">加权均分 · 总学分 · 绩点估算</p>
-    </div>
-    <a class="card hub-card" href="https://www.chaoxing.com/" target="_blank" rel="noopener">
-      <h2>📚 学习通入口</h2>
-      <p class="muted">作业、通知、签到以学习通 App 为准，漯食通的作业提醒是手动记的备忘。</p>
-    </a>
   </section>
 
   <!-- 生活 -->
-  <section id="view-life" class="view">
-    <div class="card hub-card" data-goto="laundry">
-      <h2>🧺 洗衣</h2>
-      <p class="muted">洗衣机 · 洗鞋机 · 烘干机实时状态</p>
+  <section id="view-life" class="view view-hub">
+    <div class="view-intro">
+      <div class="view-eyebrow">校园服务</div>
+      <h1>生活</h1>
+      <p>常用服务保持安静，需要时一眼找到。</p>
     </div>
-    <div class="card hub-card" data-goto="qzxy">
-      <h2>🚿 趣智校园设备</h2>
-      <p class="muted">饮水机 · 吹风机 · 热水器，扫码识别后查看和操作</p>
-    </div>
-    <div class="card hub-card" data-goto="parcels">
-      <h2>📦 快递</h2>
-      <p class="muted">取件码备忘，到驿站前先记下来</p>
-    </div>
-    <div class="card hub-card" data-goto="electricity">
-      <h2>⚡ 电费</h2>
-      <p class="muted">金雀余额 · 购电记账 · 洗衣消费记账</p>
+    <div class="hub-grid">
+      <div class="card hub-card" data-goto="laundry">
+        <span class="hub-icon hub-icon-blue"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2.5"/><circle cx="12" cy="13" r="4"/><path d="M8 6h.01M11 6h.01"/></svg></span>
+        <h2>洗衣</h2>
+        <p class="muted">洗衣机、洗鞋机与烘干机</p>
+        <span class="hub-arrow">›</span>
+      </div>
+      <div class="card hub-card" data-goto="qzxy">
+        <span class="hub-icon hub-icon-green"><svg viewBox="0 0 24 24"><path d="M7 4h10v16H7z"/><path d="M9 7h6"/><path d="M10 11c.4-1 1.1-1.5 2-1.5s1.6.5 2 1.5M10 16c.4 1 1.1 1.5 2 1.5s1.6-.5 2-1.5"/></svg></span>
+        <h2>趣智设备</h2>
+        <p class="muted">饮水机、吹风机与热水器</p>
+        <span class="hub-arrow">›</span>
+      </div>
+      <div class="card hub-card" data-goto="parcels">
+        <span class="hub-icon hub-icon-amber"><svg viewBox="0 0 24 24"><path d="m4 7 8-4 8 4-8 4-8-4Z"/><path d="M4 7v10l8 4 8-4V7"/><path d="M12 11v10"/></svg></span>
+        <h2>快递</h2>
+        <p class="muted">取件码备忘与大字出示</p>
+        <span class="hub-arrow">›</span>
+      </div>
+      <div class="card hub-card" data-goto="electricity">
+        <span class="hub-icon hub-icon-brand"><svg viewBox="0 0 24 24"><path d="M13 2 5 14h6l-1 8 8-12h-6l1-8Z"/></svg></span>
+        <h2>电费</h2>
+        <p class="muted">余额、购电记录与平台入口</p>
+        <span class="hub-arrow">›</span>
+      </div>
     </div>
   </section>
 
@@ -159,7 +193,7 @@
     <button class="btn btn-small back-btn" data-back="life" type="button">‹ 返回生活</button>
     <div class="card" id="power-card"></div>
     <div class="card">
-      <h2>🧺 洗衣与校园设备消费</h2>
+      <h2>洗衣与校园设备消费</h2>
       <p class="muted">洗衣机实时空闲状态去「洗衣」页看；饮水、吹风、淋浴和洗烘去「趣智校园设备」页扫码接入。下面是这些服务的消费手动记账。</p>
       <form id="wash-form" class="form-inline">
         <select id="wash-type">
@@ -174,29 +208,44 @@
   </section>
 
   <!-- 我的 -->
-  <section id="view-mine" class="view">
-    <div class="card hub-card" data-goto="import">
-      <h2>📥 导入课表</h2>
-      <p class="muted">图片 / 手动 / Excel 三种方式加新班级</p>
+  <section id="view-mine" class="view view-hub">
+    <div class="view-intro">
+      <div class="view-eyebrow">个人空间</div>
+      <h1>我的</h1>
+      <p>数据、课表与项目信息，都只属于你。</p>
     </div>
-    <div class="card hub-card" data-goto="about">
-      <h2>ℹ️ 关于</h2>
-      <p class="muted">漯食通是什么、开源协议</p>
-    </div>
-    <div class="card hub-card" data-goto="data">
-      <h2>💾 数据备份</h2>
-      <p class="muted">导出 / 导入 / 清空全部数据</p>
-    </div>
-    <div class="card hub-card" data-goto="author">
-      <h2>🎨 创作者中心</h2>
-      <p class="muted">作者、反馈与打赏</p>
+    <div class="hub-grid">
+      <div class="card hub-card" data-goto="import">
+        <span class="hub-icon"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 20h14"/></svg></span>
+        <h2>导入课表</h2>
+        <p class="muted">图片、手动与 Excel 三种方式</p>
+        <span class="hub-arrow">›</span>
+      </div>
+      <div class="card hub-card" data-goto="data">
+        <span class="hub-icon"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></span>
+        <h2>数据备份</h2>
+        <p class="muted">导出、导入或清空全部数据</p>
+        <span class="hub-arrow">›</span>
+      </div>
+      <div class="card hub-card" data-goto="author">
+        <span class="hub-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-4 3.2-6 7-6s6.2 2 7 6"/></svg></span>
+        <h2>创作者中心</h2>
+        <p class="muted">作者、反馈与打赏</p>
+        <span class="hub-arrow">›</span>
+      </div>
+      <div class="card hub-card" data-goto="about">
+        <span class="hub-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></svg></span>
+        <h2>关于</h2>
+        <p class="muted">项目说明与开源协议</p>
+        <span class="hub-arrow">›</span>
+      </div>
     </div>
   </section>
 
   <!-- 创作者中心 -->
   <section id="view-author" class="view">
     <button class="btn btn-small back-btn" data-back="today" type="button">‹ 返回今日</button>
-    <h2 class="view-title">🎨 创作者中心</h2>
+    <h2 class="view-title">创作者中心</h2>
     <div class="card">
       <div class="author-head">
         <img class="author-avatar" src="assets/naiwa.webp" alt="奶娃">
@@ -205,14 +254,14 @@
           <div class="muted">漯食通是咱学校学生自做的开源校园助手，一个页面搞定课表、作业、成绩、快递、电费洗衣。</div>
         </div>
       </div>
-      <p class="muted">版本 v2.5.10 · 开源协议 MIT · <a href="https://github.com/meiyzzn1-stack/luoshitong" target="_blank" rel="noopener">GitHub 仓库</a></p>
+      <p class="muted">版本 v2.6.0 · 开源协议 MIT · <a href="https://github.com/meiyzzn1-stack/luoshitong" target="_blank" rel="noopener">GitHub 仓库</a></p>
     </div>
     <div class="card hub-card" data-goto="feedback">
-      <h2>💬 建议反馈</h2>
+      <h2>建议反馈</h2>
       <p class="muted">哪里不好用、想加什么功能，写下来发给我</p>
     </div>
     <div class="card hub-card" data-goto="tip">
-      <h2>☕ 打赏作者</h2>
+      <h2>打赏作者</h2>
       <p class="muted">觉得好用，请作者喝杯奶茶</p>
     </div>
   </section>
@@ -221,7 +270,7 @@
   <section id="view-feedback" class="view">
     <button class="btn btn-small back-btn" data-back="author" type="button">‹ 返回创作者中心</button>
     <div class="card">
-      <h2>💬 建议反馈</h2>
+      <h2>建议反馈</h2>
       <p class="muted">哪里不好用、想加什么功能，写下来发给我。点发送会打开你的邮件 App，把建议发到作者邮箱。</p>
       <label>建议内容
         <textarea id="feedback-content" placeholder="例如：洗衣页能不能显示饮水机状态？" required></textarea>
@@ -238,7 +287,7 @@
   <section id="view-tip" class="view">
     <button class="btn btn-small back-btn" data-back="author" type="button">‹ 返回创作者中心</button>
     <div class="card">
-      <h2>☕ 打赏作者</h2>
+      <h2>打赏作者</h2>
       <p class="muted">觉得好用，请作者喝杯奶茶。长按图片保存，到微信/支付宝里扫一扫。</p>
       <div class="tip-grid">
         <figure>
@@ -257,7 +306,7 @@
   <section id="view-about" class="view">
     <button class="btn btn-small back-btn" data-back="mine" type="button">‹ 返回我的</button>
     <div class="card">
-      <h2>ℹ️ 关于漯食通</h2>
+      <h2>关于漯食通</h2>
       <p class="muted">漯食通是漯河食品工程职业大学学生自做的开源校园助手：课表、作业、成绩、快递、电费洗衣，一个页面全搞定。无广告，不收集数据。</p>
       <p class="muted">开源协议 MIT。欢迎校友一起改、一起加自己学校：新班级课表去「导入」页用图片、手动或 Excel 三种方式加；想进仓库的班级列表，把导出的 JSON 发给站长或直接提 PR。</p>
       <p class="muted">注意：教务系统不向学生开放接口；金雀电费当前采用“官方平台查询 + 手动记录”，不抓取微信登录态。洗衣机空闲状态走海乐公开接口，在「洗衣」页实时查；趣智校园的饮水机、吹风机、热水器在专用页面登录后从你手机直接调。</p>
@@ -268,7 +317,7 @@
   <section id="view-data" class="view">
     <button class="btn btn-small back-btn" data-back="mine" type="button">‹ 返回我的</button>
     <div class="card">
-      <h2>💾 数据管理</h2>
+      <h2>数据管理</h2>
       <p class="muted">所有数据只存在这台手机的浏览器里，不上传服务器。换手机前先导出备份。</p>
       <div class="btn-row">
         <button class="btn" id="btn-export">导出备份（JSON）</button>
@@ -283,16 +332,16 @@
   <section id="view-import" class="view">
     <button class="btn btn-small back-btn" data-back="mine" type="button">‹ 返回我的</button>
     <div class="card">
-      <h2>📥 导入课表</h2>
+      <h2>导入课表</h2>
       <p class="muted">三种方式都能用。图片识别和 Excel 解析都会出错，识别结果一定要在下面逐项核对，改对了再保存。</p>
       <label>班级名
         <input id="import-class-name" type="text" placeholder="例如：2026级电子商务本科1班">
       </label>
       <p class="hint">本地导入的课表只存在这台手机上。想分享给全班，就点下面的「导出 JSON」，把文件发给站长加进仓库。</p>
       <div class="subtabs" id="import-subtabs">
-        <button class="subtab active" data-import-tab="image" type="button">🖼️ 图片导入</button>
-        <button class="subtab" data-import-tab="manual" type="button">✏️ 手动输入</button>
-        <button class="subtab" data-import-tab="excel" type="button">📊 Excel导入</button>
+        <button class="subtab active" data-import-tab="image" type="button">图片导入</button>
+        <button class="subtab" data-import-tab="manual" type="button">手动输入</button>
+        <button class="subtab" data-import-tab="excel" type="button">Excel 导入</button>
       </div>
     </div>
 
@@ -393,13 +442,13 @@
   <section id="view-laundry" class="view">
     <button class="btn btn-small back-btn" data-back="life" type="button">‹ 返回生活</button>
     <div class="card">
-      <h2>🧺 洗衣房实时状态</h2>
+      <h2>洗衣房实时状态</h2>
       <p class="muted">直接从你手机调海乐生活的公开接口，看每台洗衣机空不空、还要等多久。不经过任何服务器；这台设备调不通时换手机流量试试。</p>
       <label>洗衣房（楼栋 / 楼层）
         <select id="laundry-point"><option value="">请选择楼栋楼层</option></select>
       </label>
       <div class="btn-row">
-        <button class="btn btn-primary" id="laundry-refresh" type="button">🔄 查一下</button>
+        <button class="btn btn-primary" id="laundry-refresh" type="button">查一下</button>
         <button class="btn" id="laundry-points-refresh" type="button">刷新点位列表</button>
       </div>
       <div class="status-line" id="laundry-status"></div>
@@ -418,7 +467,7 @@
   <section id="view-qzxy" class="view">
     <button class="btn btn-small back-btn" data-back="life" type="button">‹ 返回生活</button>
     <div class="card">
-      <h2>🚿 趣智校园设备</h2>
+      <h2>趣智校园设备</h2>
       <p class="muted">支持公寓澡堂热水器、直饮水机和联网吹风机。页面直接连接趣智校园官方接口；手机号、验证码和登录令牌不会上传到漯食通服务器，登录令牌只在当前浏览器标签页有效。</p>
       <div id="qzxy-login">
         <label>手机号
@@ -448,7 +497,7 @@
         <p class="muted">扫描设备上的二维码，或者手动粘贴二维码原文 / 12 位设备 MAC。每台设备只需添加一次。</p>
         <div class="btn-row">
           <input type="file" id="qzxy-qr-file" accept="image/*" hidden>
-          <label class="btn" for="qzxy-qr-file">📷 拍照或选图识别</label>
+          <label class="btn" for="qzxy-qr-file">拍照或选图识别</label>
           <button class="btn" id="qzxy-device-clear" type="button">清空已添加设备</button>
         </div>
         <label>二维码原文或 MAC
@@ -466,13 +515,13 @@
 </main>
 
 <nav class="tabbar" id="tabbar">
-  <button data-view="today" class="active">📅<span>今日</span></button>
-  <button data-view="study">📚<span>学习</span><i class="badge" id="badge-hw" hidden></i></button>
-  <button data-view="life">🏠<span>生活</span></button>
-  <button data-view="mine">👤<span>我的</span></button>
+  <button data-view="today" class="active" aria-current="page"><svg viewBox="0 0 24 24"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg><span>今日</span></button>
+  <button data-view="study"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z"/><path d="M8 9h8M8 13h5"/></svg><span>学习</span><i class="badge" id="badge-hw" hidden></i></button>
+  <button data-view="life"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M8 12h8"/></svg><span>生活</span></button>
+  <button data-view="mine"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-4 3.2-6 7-6s6.2 2 7 6"/></svg><span>我的</span></button>
 </nav>
 
 <div id="modal-root"></div>
-<script src="app.js?v=2.5.10"></script>
+<script src="app.js?v=2.6.0"></script>
 </body>
 </html>

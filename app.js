@@ -1,4 +1,4 @@
-/* 漯食通 v2.5.10 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
+/* 漯食通 v2.6.0 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -42,6 +42,14 @@ function relTime(iso) {
   return '还剩' + Math.max(m, 0) + '分钟';
 }
 function gpaOf(score) { return score >= 60 ? (score - 50) / 10 : 0; }
+function greetingText(date) {
+  var hour = (date || new Date()).getHours();
+  if (hour < 6) return '夜深了';
+  if (hour < 11) return '上午好';
+  if (hour < 14) return '中午好';
+  if (hour < 18) return '下午好';
+  return '晚上好';
+}
 
 /* ---------- 数据 ---------- */
 function defaultDB() {
@@ -421,6 +429,8 @@ function courseModal(c, week) {
 /* ---------- 今日 ---------- */
 function renderToday() {
   var el = $('#today-body');
+  var now = new Date();
+  var weekday = '日一二三四五六'[now.getDay()];
   var pending0 = DB.homework.filter(function (h) { return !h.done; }).length;
   var badge0 = $('#badge-hw');
   if (pending0 > 0) { badge0.hidden = false; badge0.textContent = pending0; }
@@ -431,15 +441,21 @@ function renderToday() {
       return;
     }
     el.innerHTML =
-      '<div class="card"><div class="today-hero">👋 欢迎来到漯食通</div>' +
-      '<p class="muted">课表按班级来，先选你的班；作业、成绩、取件码这些记在你自己手机上，不上传。</p>' +
-      '<div class="btn-row">' + classPickButtonsHtml() +
-      '<button class="btn btn-primary" type="button" data-goto-import>📥 导入我的课表</button></div></div>' +
-      '<div class="card"><p class="muted">还没你的班？去「导入」页用图片、手动或 Excel 三种方式加课表。</p></div>';
+      '<section class="today-intro page-enter">' +
+      '<div class="eyebrow">星期' + weekday + ' · ' + fmtDate(now) + '</div>' +
+      '<h1>' + greetingText(now) + '</h1>' +
+      '<p>先选择你的班级，接下来的课表和提醒会出现在这里。</p>' +
+      '</section>' +
+      '<section class="card welcome-card page-enter">' +
+      '<div class="welcome-title">欢迎来到漯食通</div>' +
+      '<p class="muted">课表按班级来，先选你的班；作业、成绩、取件码这些只记在你自己手机上。</p>' +
+      '<div class="class-pick-list">' + classPickButtonsHtml() +
+      '<button class="btn btn-primary" type="button" data-goto-import>导入我的课表</button></div>' +
+      '</section>' +
+      '<section class="card soft-note page-enter"><p class="muted">还没你的班？去「导入」页用图片、手动或 Excel 三种方式加课表。</p></section>';
     bindClassPickButtons(el);
     return;
   }
-  var now = new Date();
   var wd = now.getDay() === 0 ? 7 : now.getDay(); // 1=周一
   var week = currentWeek;
   var todayCourses = [];
@@ -452,21 +468,23 @@ function renderToday() {
 
   var nowMin = now.getHours() * 60 + now.getMinutes();
   var toMin = function (t) { var a = t.split(':'); return (+a[0]) * 60 + (+a[1]); };
-  var nextHtml = '';
   var next = null, current = null;
   todayCourses.forEach(function (it) {
     var s = toMin(it.p.start), e = toMin(it.p.end);
     if (nowMin >= s && nowMin < e) current = it;
     else if (nowMin < s && !next) next = it;
   });
+  var heroNextLabel = '今日安排';
+  var heroNextName = todayCourses.length ? '今天的课都上完啦' : '今天没有课';
+  var heroNextMeta = todayCourses.length ? '可以慢下来，休息一下' : '留一点时间给自己';
   if (current) {
-    nextHtml = '<div class="card"><span class="countdown">正在上：' + esc(current.c.name) + ' · 还剩 ' +
-      (toMin(current.p.end) - nowMin) + ' 分钟下课</span></div>';
+    heroNextLabel = '正在上课';
+    heroNextName = current.c.name;
+    heroNextMeta = '还剩 ' + (toMin(current.p.end) - nowMin) + ' 分钟下课';
   } else if (next) {
-    nextHtml = '<div class="card"><span class="countdown">下一节：' + esc(next.c.name) + ' ' + next.p.start +
-      ' · 还有 ' + (toMin(next.p.start) - nowMin) + ' 分钟</span></div>';
-  } else if (todayCourses.length) {
-    nextHtml = '<div class="card"><span class="countdown">今天的课都上完啦 🎉</span></div>';
+    heroNextLabel = '下一节';
+    heroNextName = next.c.name;
+    heroNextMeta = next.p.start + ' 开始 · ' + (toMin(next.p.start) - nowMin) + ' 分钟后';
   }
 
   var pending = DB.homework.filter(function (h) { return !h.done; }).length;
@@ -474,20 +492,31 @@ function renderToday() {
     var s = toMin(it.p.start), e = toMin(it.p.end);
     var cls = nowMin >= e ? ' done' : (nowMin >= s && nowMin < e ? ' now' : '');
     return '<div class="class-row' + cls + '">' +
-      '<div class="time">' + it.p.start + '–' + it.p.end + '</div>' +
+      '<div class="time">' + it.p.start + '<small>' + it.p.end + '</small></div>' +
       '<div class="info"><div>' + esc(it.c.name) + '</div>' +
       '<div class="room">' + esc(it.c.teacher || '') + (it.c.teacher ? ' · ' : '') + esc(it.c.roomShort || it.c.room || '') + '</div></div>' +
       '<div class="room">第' + it.p.periods[0] + '–' + it.p.periods[1] + '节</div></div>';
   }).join('');
 
   el.innerHTML =
-    '<div class="card"><div class="today-hero">今天 · ' + fmtDate(now) + ' 星期' + '日一二三四五六'[now.getDay()] + '</div>' +
-    '<div class="muted">第 ' + week + ' 周 · ' + (todayCourses.length ? '今天 ' + todayCourses.length + ' 节课' : '今天没课') +
-    ' · 待交作业 ' + pending + ' 项</div></div>' +
-    nextHtml +
-    '<div class="card"><h2>今天的课</h2>' +
-    (rows || '<div class="empty">今天没有课，好好休息～</div>') + '</div>' +
-    (pending ? '<div class="card"><span class="pill">待交作业 ' + pending + ' 项</span> <span class="muted">去「作业」页查看截止时间</span></div>' : '');
+    '<section class="today-intro page-enter">' +
+    '<div class="eyebrow">星期' + weekday + ' · ' + fmtDate(now) + '</div>' +
+    '<h1>' + greetingText(now) + '</h1>' +
+    '<p>' + (todayCourses.length ? '今天有 ' + todayCourses.length + ' 节课，下一段安排已经整理好。' : '今天没有课，把时间留给更重要的事。') + '</p>' +
+    '</section>' +
+    '<section class="today-overview page-enter">' +
+    '<div class="overview-top"><span>今日概览</span><span>第 ' + week + ' 周</span></div>' +
+    '<div class="overview-number"><strong>' + todayCourses.length + '</strong><span>节课</span></div>' +
+    '<div class="overview-line"></div>' +
+    '<div class="overview-next"><div><small>' + heroNextLabel + '</small><strong>' + esc(heroNextName) + '</strong></div>' +
+    '<span>' + esc(heroNextMeta) + '</span></div>' +
+    '</section>' +
+    '<div class="section-title"><strong>今天的课</strong><span>' + (rows ? '按时间顺序' : '今天没有课') + '</span></div>' +
+    '<section class="course-timeline page-enter">' + (rows || '<div class="empty">今天没有课，好好休息。</div>') + '</section>' +
+    (pending ? '<button class="card homework-notice page-enter" type="button" data-today-homework>' +
+      '<span><b>' + pending + ' 项作业待提交</b><small>去「作业」页查看截止时间</small></span><i>›</i></button>' : '');
+  var homeworkBtn = el.querySelector('[data-today-homework]');
+  if (homeworkBtn) homeworkBtn.addEventListener('click', function () { switchView('homework'); });
 }
 
 /* ---------- 课表 ---------- */
@@ -500,7 +529,7 @@ function renderSchedule() {
       grid.innerHTML = '<div class="card"><h2>先选班级</h2>' +
         '<p class="muted">课表按班级来，先选你的班，或者去导入页加课表。</p>' +
         '<div class="btn-row">' + classPickButtonsHtml() +
-        '<button class="btn btn-primary" type="button" data-goto-import>📥 导入我的课表</button></div></div>';
+        '<button class="btn btn-primary" type="button" data-goto-import>导入我的课表</button></div></div>';
       bindClassPickButtons(grid);
     }
     return;
@@ -618,7 +647,7 @@ function renderParcels() {
   card.className = 'card';
   card.id = 'parcel-list';
   var items = DB.parcels;
-  var html = '<h2>📦 快递取件码</h2>' +
+  var html = '<h2>快递取件码</h2>' +
     '<form id="parcel-form" class="form-inline">' +
     '<select id="parcel-company"><option>菜鸟驿站</option><option>京东</option><option>顺丰</option><option>拼多多</option><option>申通</option><option>圆通</option><option>中通</option><option>韵达</option><option>极兔</option><option>其他</option></select>' +
     '<input id="parcel-code" type="text" placeholder="取件码，如 3-1-1234" required>' +
@@ -723,8 +752,20 @@ function renderPower() {
     : '') +
     '<button class="btn' + (inWechat ? '' : ' btn-primary') + '" id="power-platform-copy" type="button">' +
     (inWechat ? '复制官方链接' : '复制链接到微信打开') + '</button>';
-  card.innerHTML = '<h2>⚡ 金雀电费</h2>' +
-    '<div class="power-mode">' +
+  var balanceValue = pw.balance == null ? '未设置' : pw.balance;
+  var meterPct = pw.balance == null ? 0 : Math.max(2, Math.min(100, pw.balance));
+  card.innerHTML =
+    '<div class="power-heading">' +
+    '<div><div class="eyebrow">电费账户</div><h2>剩余电量</h2></div>' +
+    '<span class="manual-pill">' + (updated ? '手动更新' : '尚未记录') + '</span>' +
+    '</div>' +
+    '<div class="power-number' + (pw.balance == null ? ' empty' : '') + '"><strong>' + balanceValue + '</strong>' + (pw.balance == null ? '' : '<span>度</span>') + '</div>' +
+    '<p class="power-updated">' + (updated ? '余额上次手动更新：' + esc(updated) : '余额尚未手动更新') + '</p>' +
+    '<div class="power-meter"><i style="width:' + meterPct + '%"></i></div>' +
+    '<div class="power-meter-note"><span>低余额提醒线 ' + pw.threshold + ' 度</span><span>' + (pw.balance == null ? '等待记录' : '仅供本人查看') + '</span></div>' +
+    warn +
+    '<section class="power-mode platform-card">' +
+    '<div class="platform-top"><span>官方数据源</span><span>微信</span></div>' +
     '<div class="power-mode-head"><span class="pill">方案 3 · 临时</span><strong>官方入口 + 手动记录</strong></div>' +
     '<p class="muted">平台登录只在微信内有效，漯食通暂不读取平台账号，也不会把手动余额冒充成实时数据。</p>' +
     '<input class="power-platform-url" id="power-platform-url" type="text" readonly aria-label="智能充电物联平台官方链接" value="' + POWER_PLATFORM_URL + '">' +
@@ -732,25 +773,25 @@ function renderPower() {
     '<p class="hint">' + (inWechat
       ? '已检测到微信浏览器：点“打开官方平台”，进入账号管理查看电表；查到后回这里手填余额。'
       : '当前不在微信内：先复制链接，再打开微信粘贴访问；普通浏览器登录不了这个电表页。') + '</p>' +
+    '</section>' +
+    '<div class="power-update">' +
+    '<label>更新当前余额<input id="power-balance" type="number" min="0" step="1" value="' + (pw.balance == null ? '' : pw.balance) + '" placeholder="输入余额（度）"></label>' +
+    '<button class="btn btn-primary" id="power-balance-save">保存</button>' +
     '</div>' +
-    '<div class="power-balance"><span class="muted">当前余额</span><span class="big accent">' +
-    (pw.balance == null ? '未设置' : pw.balance + ' 度') + '</span>' +
-    '<input id="power-balance" type="number" min="0" step="1" placeholder="输入余额（度）" style="max-width:150px">' +
-    '<button class="btn btn-small" id="power-balance-save">保存余额</button></div>' +
-    '<p class="hint">' + (updated ? '余额上次手动更新：' + esc(updated) : '余额尚未手动更新') + '</p>' +
-    '<div class="power-balance" style="margin-top:8px"><span class="muted">低余额提醒线</span>' +
-    '<input id="power-threshold" type="number" min="0" step="5" value="' + pw.threshold + '" style="max-width:90px">' +
-    '<span class="muted">度</span><button class="btn btn-small" id="power-threshold-save">保存</button></div>' +
-    warn +
-    '<p class="muted">累计购电 ' + total + ' 度' + (months ? '（' + months + '）' : '') + '</p>' +
-    '<form id="power-form" class="form-inline">' +
+    '<div class="power-settings"><span>低余额提醒线</span>' +
+    '<input id="power-threshold" type="number" min="0" step="5" value="' + pw.threshold + '">' +
+    '<span>度</span><button class="btn btn-small" id="power-threshold-save">保存</button></div>' +
+    '<section class="power-history">' +
+    '<div class="section-title"><strong>购电记录</strong><span>累计 ' + total + ' 度' + (months ? ' · ' + esc(months) : '') + '</span></div>' +
+    '<div class="history-list">' + pw.log.slice().sort(function (a, b) { return b.date.localeCompare(a.date); }).map(function (r) {
+      return '<div class="log-row"><span><b>' + esc(r.note || '购电') + ' ' + r.kwh + ' 度</b><small>' + esc(r.date) + '</small></span>' +
+        '<button class="btn btn-small" data-power-del="' + r.id + '">删除</button></div>';
+    }).join('') + '</div>' +
+    '<form id="power-form" class="form-inline power-add-form">' +
     '<input id="power-date" type="date" required>' +
     '<input id="power-kwh" type="number" min="1" step="1" placeholder="度数，如 60" required>' +
     '<button class="btn btn-primary" type="submit">＋ 记一笔购电</button></form>' +
-    '<div>' + pw.log.slice().sort(function (a, b) { return b.date.localeCompare(a.date); }).map(function (r) {
-      return '<div class="log-row"><span>' + esc(r.date) + ' · ' + esc(r.note || '购电') + '</span><span><b>' + r.kwh + ' 度</b> ' +
-        '<button class="btn btn-small" data-power-del="' + r.id + '">删除</button></span></div>';
-    }).join('') + '</div>';
+    '</section>';
   $('#power-platform-copy').addEventListener('click', copyPowerPlatformLink);
   $('#power-balance-save').addEventListener('click', function () {
     var v = parseFloat($('#power-balance').value);
@@ -952,16 +993,18 @@ function renderLaundryDevices(items, point) {
   });
   html += '</div>';
   if (other.length) {
-    html += '<div class="card"><p class="muted">💡 这里还有：' + esc(other.join('、')) + '（也在同一接口里返回，状态同上）</p></div>';
+    html += '<div class="card"><p class="muted">这里还有：' + esc(other.join('、')) + '（也在同一接口里返回，状态同上）</p></div>';
   }
   box.innerHTML = html;
 }
 function scrollLaundryResult() {
   var box = $('#laundry-result');
-  if (box && box.scrollIntoView) box.scrollIntoView();
+  if (!box || !box.scrollIntoView) return;
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  box.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
 }
 function setLaundryBusy(busy) {
-  var pairs = [['#laundry-refresh', '🔄 查一下'], ['#laundry-point-go', '查这个点位']];
+  var pairs = [['#laundry-refresh', '查一下'], ['#laundry-point-go', '查这个点位']];
   pairs.forEach(function (pair) {
     var btn = $(pair[0]);
     if (!btn) return;
@@ -1062,7 +1105,7 @@ var QZXY_VERSION = '6.5.28';
 var QZXY_CONFIG_KEYS = 'module_list,advertise_type,question_list,service_phone_list,banner_list_app,activity_list_app,aliCard_popup_config';
 var CDN_QZXY_MD5 = 'https://cdn.jsdelivr.net/npm/blueimp-md5@2.19.0/js/md5.min.js';
 var CDN_QZXY_MD5_BACKUP = 'https://cdn.bootcdn.net/ajax/libs/blueimp-md5/2.19.0/js/md5.min.js';
-var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.5.10';
+var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.6.0';
 var QZXY_SESSION_KEY = 'luoshitong_qzxy_session';
 var QZXY_DEVICES_KEY = 'luoshitong_qzxy_devices';
 var QZXY_REFRESH_MS = 30000;
@@ -1765,21 +1808,30 @@ var HUB_OF = {
   author: 'mine', feedback: 'mine', tip: 'mine'
 };
 function switchView(name) {
-  $$('.view').forEach(function (v) { v.classList.toggle('active', v.id === 'view-' + name); });
-  var hub = HUB_OF[name] || name;
-  $$('#tabbar button').forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-view') === hub); });
-  if (name === 'today') renderToday();
-  if (name === 'schedule') renderSchedule();
-  if (name === 'homework') renderHomework();
-  if (name === 'grades') renderGrades();
-  if (name === 'import') renderImport();
-  if (name === 'parcels') renderParcels();
-  if (name === 'electricity') { renderPower(); renderWash(); }
-  if (name === 'laundry') enterLaundry();
-  else stopLaundryTimer(); // 离开洗衣页停掉 60 秒自动刷新
-  if (name === 'qzxy') enterQzxy();
-  else stopQzxyTimer();
-  window.scrollTo(0, 0);
+  var apply = function () {
+    $$('.view').forEach(function (v) { v.classList.toggle('active', v.id === 'view-' + name); });
+    var hub = HUB_OF[name] || name;
+    $$('#tabbar button').forEach(function (b) {
+      var active = b.getAttribute('data-view') === hub;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-current', active ? 'page' : 'false');
+    });
+    if (name === 'today') renderToday();
+    if (name === 'schedule') renderSchedule();
+    if (name === 'homework') renderHomework();
+    if (name === 'grades') renderGrades();
+    if (name === 'import') renderImport();
+    if (name === 'parcels') renderParcels();
+    if (name === 'electricity') { renderPower(); renderWash(); }
+    if (name === 'laundry') enterLaundry();
+    else stopLaundryTimer(); // 离开洗衣页停掉 60 秒自动刷新
+    if (name === 'qzxy') enterQzxy();
+    else stopQzxyTimer();
+    if (window.scrollTo) window.scrollTo(0, 0);
+  };
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (document.startViewTransition && !reduce) document.startViewTransition(apply);
+  else apply();
 }
 
 function fillCourseSelects() {
@@ -2078,8 +2130,8 @@ var CDN_XLSX = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
    起因：手机上 cdn.jsdelivr.net 主脚本直接加载失败，整条识别链就断了。 */
 var TESS_RUNTIME_SOURCES = [
   {
-    script: 'assets/tesseract.min.js?v=2.5.10',
-    workerPath: 'assets/tesseract-worker.min.js?v=2.5.10'
+    script: 'assets/tesseract.min.js?v=2.6.0',
+    workerPath: 'assets/tesseract-worker.min.js?v=2.6.0'
   },
   {
     script: 'https://fastly.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
@@ -2577,7 +2629,7 @@ function buildOcrDebugData(data, image, parsed) {
   return {
     format: 'luoshitong-ocr-debug',
     schemaVersion: 1,
-    appVersion: '2.5.10',
+    appVersion: '2.6.0',
     exportedAt: new Date().toISOString(),
     language: 'chi_sim+eng',
     image: {
