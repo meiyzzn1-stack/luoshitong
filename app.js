@@ -1,4 +1,4 @@
-/* 漯食通 v2.6.1 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
+/* 漯食通 v2.6.2 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -486,6 +486,14 @@ function renderToday() {
     heroNextName = next.c.name;
     heroNextMeta = next.p.start + ' 开始 · ' + (toMin(next.p.start) - nowMin) + ' 分钟后';
   }
+  var overviewHtml =
+    '<section class="today-overview">' +
+    '<div class="overview-top"><span>今日概览</span><span>第 ' + week + ' 周</span></div>' +
+    '<div class="overview-number"><strong>' + todayCourses.length + '</strong><span>节课</span></div>' +
+    '<div class="overview-line"></div>' +
+    '<div class="overview-next"><div><small>' + heroNextLabel + '</small><strong>' + esc(heroNextName) + '</strong></div>' +
+    '<span>' + esc(heroNextMeta) + '</span></div>' +
+    '</section>';
 
   var pending = DB.homework.filter(function (h) { return !h.done; }).length;
   var dayOffsets = [-1, 0, 1, 2, 3, 4, 5, 6];
@@ -525,6 +533,7 @@ function renderToday() {
     var day = dayCourses(offset);
     var title = dayTitle(offset, day.date);
     return '<section class="day-page' + (offset === 0 ? ' today' : '') + '">' +
+      (offset === 0 ? overviewHtml : '') +
       '<div class="day-head"><div class="day-title">' + title + '</div>' +
       '<div class="day-sub">' + fmtDate(day.date) + ' · 第 ' + weekOf(day.date) + ' 周</div></div>' +
       '<div class="course-timeline">' + dayRows(day.list, offset, day.date) + '</div>' +
@@ -536,13 +545,6 @@ function renderToday() {
     '<div class="eyebrow">星期' + weekday + ' · ' + fmtDate(now) + '</div>' +
     '<h1>' + greetingText(now) + '</h1>' +
     '<p>' + (todayCourses.length ? '今天有 ' + todayCourses.length + ' 节课，下一段安排已经整理好。' : '今天没有课，把时间留给更重要的事。') + '</p>' +
-    '</section>' +
-    '<section class="today-overview page-enter">' +
-    '<div class="overview-top"><span>今日概览</span><span>第 ' + week + ' 周</span></div>' +
-    '<div class="overview-number"><strong>' + todayCourses.length + '</strong><span>节课</span></div>' +
-    '<div class="overview-line"></div>' +
-    '<div class="overview-next"><div><small>' + heroNextLabel + '</small><strong>' + esc(heroNextName) + '</strong></div>' +
-    '<span>' + esc(heroNextMeta) + '</span></div>' +
     '</section>' +
     '<div class="section-title"><strong>课程安排</strong><span>左右滑动切换日期</span></div>' +
     '<div class="day-carousel page-enter">' + pagesHtml + '</div>' +
@@ -1141,7 +1143,7 @@ var QZXY_VERSION = '6.5.28';
 var QZXY_CONFIG_KEYS = 'module_list,advertise_type,question_list,service_phone_list,banner_list_app,activity_list_app,aliCard_popup_config';
 var CDN_QZXY_MD5 = 'https://cdn.jsdelivr.net/npm/blueimp-md5@2.19.0/js/md5.min.js';
 var CDN_QZXY_MD5_BACKUP = 'https://cdn.bootcdn.net/ajax/libs/blueimp-md5/2.19.0/js/md5.min.js';
-var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.6.1';
+var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.6.2';
 var QZXY_SESSION_KEY = 'luoshitong_qzxy_session';
 var QZXY_DEVICES_KEY = 'luoshitong_qzxy_devices';
 var QZXY_REFRESH_MS = 30000;
@@ -2166,8 +2168,8 @@ var CDN_XLSX = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
    起因：手机上 cdn.jsdelivr.net 主脚本直接加载失败，整条识别链就断了。 */
 var TESS_RUNTIME_SOURCES = [
   {
-    script: 'assets/tesseract.min.js?v=2.6.1',
-    workerPath: 'assets/tesseract-worker.min.js?v=2.6.1'
+    script: 'assets/tesseract.min.js?v=2.6.2',
+    workerPath: 'assets/tesseract-worker.min.js?v=2.6.2'
   },
   {
     script: 'https://fastly.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
@@ -2665,7 +2667,7 @@ function buildOcrDebugData(data, image, parsed) {
   return {
     format: 'luoshitong-ocr-debug',
     schemaVersion: 1,
-    appVersion: '2.6.1',
+    appVersion: '2.6.2',
     exportedAt: new Date().toISOString(),
     language: 'chi_sim+eng',
     image: {

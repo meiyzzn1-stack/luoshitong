@@ -1,4 +1,4 @@
-/* 漯食通 v2.6.1 · 移动优先 · Quiet Campus */
+/* 漯食通 v2.6.2 · 移动优先 · Quiet Campus */
 :root {
   --accent: #e86a17;
   --accent-dark: #c85a10;
@@ -330,7 +330,7 @@ textarea {
 .view-title { font-size: 18px; font-weight: 800; margin: 2px 0 10px; }
 
 /* =========================================================
-   v2.6.1 · Quiet Campus
+   v2.6.2 · Quiet Campus
    暖白、墨黑、系统蓝；低噪音层级 + 轻量动效
    ========================================================= */
 :root {
@@ -715,6 +715,7 @@ input:focus, select:focus, textarea:focus { border-color: rgba(0, 113, 227, .5);
 }
 .day-title { font-size: 19px; font-weight: 710; letter-spacing: -.03em; }
 .day-sub { color: var(--muted); font-size: 9.5px; text-align: right; }
+.day-page .today-overview { margin: 0 0 14px; }
 .day-page .course-timeline { margin: 0; }
 .course-timeline { padding: 5px 16px; border-radius: 24px; background: rgba(255,255,255,.9); border: 1px solid rgba(29,29,31,.055); box-shadow: 0 8px 26px rgba(24,27,33,.04); }
 .class-row {
