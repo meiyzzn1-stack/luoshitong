@@ -1,4 +1,4 @@
-/* 漯食通 v2.5.6 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
+/* 漯食通 v2.5.7 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -1001,7 +1001,7 @@ var QZXY_VERSION = '6.5.28';
 var QZXY_CONFIG_KEYS = 'module_list,advertise_type,question_list,service_phone_list,banner_list_app,activity_list_app,aliCard_popup_config';
 var CDN_QZXY_MD5 = 'https://cdn.jsdelivr.net/npm/blueimp-md5@2.19.0/js/md5.min.js';
 var CDN_QZXY_MD5_BACKUP = 'https://cdn.bootcdn.net/ajax/libs/blueimp-md5/2.19.0/js/md5.min.js';
-var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.5.6';
+var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.5.7';
 var QZXY_SESSION_KEY = 'luoshitong_qzxy_session';
 var QZXY_DEVICES_KEY = 'luoshitong_qzxy_devices';
 var QZXY_REFRESH_MS = 30000;
@@ -2017,8 +2017,8 @@ var CDN_XLSX = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
    起因：手机上 cdn.jsdelivr.net 主脚本直接加载失败，整条识别链就断了。 */
 var TESS_RUNTIME_SOURCES = [
   {
-    script: 'assets/tesseract.min.js?v=2.5.6',
-    workerPath: 'assets/tesseract-worker.min.js?v=2.5.6'
+    script: 'assets/tesseract.min.js?v=2.5.7',
+    workerPath: 'assets/tesseract-worker.min.js?v=2.5.7'
   },
   {
     script: 'https://fastly.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
@@ -2483,9 +2483,17 @@ function applyOcrCorrection(parsed, rawText) {
   try {
     return loadCorrectionDict().then(function (info) {
       try {
-        // 已知班级三来源：导入页填的班名 > 当前已选的班 > OCR 表头里的班名（v2.5.6）
+        // 已知班级来源：导入页填的班名 > 当前已选的班 > OCR 表头班名（v2.5.6）
+        // > 位置共识反推（v2.5.7，表头认碎时的兜底）
         var knownClassId = info.knownClassId || detectKnownClassFromText(rawText, info.classes);
         var result = correctOcrCourses(parsed.courses, parsed.rawCells || {}, info.dict, { knownClassId: knownClassId });
+        if (!knownClassId) {
+          var inferred = inferKnownClassFromCourses(result.courses, info.dict);
+          if (inferred) {
+            knownClassId = inferred;
+            result = correctOcrCourses(parsed.courses, parsed.rawCells || {}, info.dict, { knownClassId: knownClassId });
+          }
+        }
         var rescued = rescueUnparsedCourses(result.courses, parsed.unparsed || [], info.dict, knownClassId);
         result.courses = rescued.courses;
         result.unparsed = rescued.unparsed;
@@ -2508,7 +2516,7 @@ function buildOcrDebugData(data, image, parsed) {
   return {
     format: 'luoshitong-ocr-debug',
     schemaVersion: 1,
-    appVersion: '2.5.6',
+    appVersion: '2.5.7',
     exportedAt: new Date().toISOString(),
     language: 'chi_sim+eng',
     image: {
@@ -3910,24 +3918,27 @@ function correctOcrCourses(courses, rawCells, dict, opts) {
       });
       if (atPos.length === 1 && (!adopted || adopted.name !== atPos[0].name)) {
         adopted = atPos[0]; tier = 2; partialPool = null;
+      } else if (atPos.length === 1 && adopted && adopted.name === atPos[0].name) {
+        tier = 2; // 位置与认领一致：位置确认，周次/教室按词典为准
       }
     }
     // 字段采纳：整门照抄，或只采纳共识字段（对手们都一致的才动）
-    var applyFields = function (ref, onlyConsensus) {
+    var applyFields = function (ref, onlyConsensus, force) {
       var fields = [];
       if (ref.name && c.name !== ref.name) { fields.push('name'); c.name = ref.name; }
       if (ref.teacher && c.teacher !== ref.teacher) { fields.push('teacher'); c.teacher = ref.teacher; }
       if (ref.room) {
         var parsedRoom = normRoomCode(c.room);
         var refShort = normRoomCode(ref.room);
-        var keepParsed = parsedRoom && (parsedRoom === refShort || parsedRoom.indexOf(refShort) === 0 ||
-          normRoomCode(ref.roomFull || '').indexOf(parsedRoom) === 0);
+        // 只保留“更详细”的解析教室（如 M201VBSE 比 M201 详细）；截断的（如 K3-）按词典补全（v2.5.7）
+        var keepParsed = parsedRoom && (parsedRoom === refShort || parsedRoom.indexOf(refShort) === 0);
         if (!keepParsed && parsedRoom !== refShort) { fields.push('room'); c.room = ref.room; }
       }
       if (ref.weeks && ref.weeks.length) {
         var ocrW = extractOcrWeeks(raw);
         if ((!ocrW || !ocrW.length) && c.weeks && c.weeks.length) ocrW = c.weeks.slice();
-        var weeksOk = !ocrW || !ocrW.length || jaccardWeeks(ocrW, ref.weeks) >= 0.4;
+        // Tier 2 位置为准时周次无条件采纳词典（解析周次可能被节次污染，如 5-19 认成 5-6）
+        var weeksOk = force || !ocrW || !ocrW.length || jaccardWeeks(ocrW, ref.weeks) >= 0.4;
         if (weeksOk && JSON.stringify(sortedWeeks(c.weeks)) !== JSON.stringify(sortedWeeks(ref.weeks))) {
           fields.push('weeks');
           c.weeks = ref.weeks.slice();
@@ -3946,7 +3957,7 @@ function correctOcrCourses(courses, rawCells, dict, opts) {
       var ref = adopted.source === 'common'
         ? { name: adopted.name }
         : { name: adopted.name, teacher: adopted.teacher, room: adopted.roomShort || adopted.room, roomFull: adopted.room, weeks: adopted.weeks, weeksLabel: adopted.weeksLabel };
-      fields = applyFields(ref, false);
+      fields = applyFields(ref, false, tier === 2);
     } else if (partialPool) {
       var first = partialPool[0];
       var agree = function (get) {
@@ -4004,6 +4015,37 @@ function detectKnownClassFromText(rawText, classes) {
     if (want && text.indexOf(want) >= 0 && hits.indexOf(c.id) < 0) hits.push(c.id);
   });
   return hits.length === 1 ? hits[0] : null;
+}
+
+/* 从识别结果反推班级（v2.5.7）：表头班名常被 OCR 认碎，认不出班时看位置共识——
+   纠错后的课若大量落在某个仓库班级的相同位置且同名、且几乎没有矛盾位置，
+   就认定是这个班。必须同时数矛盾：同专业邻班（如电商 1 班 vs 2 班）共享很多
+   相同位置的课，只数命中会误认；邻班的矛盾位置很多，真班几乎为零。纯函数。 */
+function inferKnownClassFromCourses(courses, dict) {
+  var list = (courses || []).filter(function (c) { return c && !/^待确认/.test(c.name || ''); });
+  if (list.length < 8) return null;
+  var posByClass = {};
+  (dict || []).forEach(function (e) {
+    if (e.source === 'common') return;
+    (e.positions || []).forEach(function (p) {
+      if (!p.classId) return;
+      if (!posByClass[p.classId]) posByClass[p.classId] = {};
+      posByClass[p.classId][p.weekday + '-' + p.slot] = e.name;
+    });
+  });
+  var best = null, bestMatch = 0;
+  Object.keys(posByClass).forEach(function (id) {
+    var map = posByClass[id], match = 0, contra = 0;
+    list.forEach(function (c) {
+      var at = map[c.weekday + '-' + c.slot];
+      if (!at) return;
+      if (at === c.name) match++; else contra++;
+    });
+    if (match >= 8 && contra <= 2 && match >= contra * 4 && match > bestMatch) {
+      best = id; bestMatch = match;
+    }
+  });
+  return best;
 }
 
 /* 没认出来的格子按位置救援（v2.5.6）：已知班级时，某个位置的格子有字但没解析成课
