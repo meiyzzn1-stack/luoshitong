@@ -1,4 +1,4 @@
-/* 漯食通 v2.5.0 · 纯前端，无后端，数据只存 localStorage；多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
+/* 漯食通 v2.5.1 · 纯前端，无后端，数据只存 localStorage；多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -1941,6 +1941,57 @@ function handleExcelFile(file) {
 }
 
 /* ---------- 图片导入 ---------- */
+/* 小图预处理（v2.5.1）：图太小（宽 <900px）时 Tesseract 的中文切分会崩
+   （0.7x 实测 165 个词、大量符号碎片，只出 4 门；同一张图放大 2 倍再识别
+   能回到 17 门）。先用 canvas 放大 2 倍再识别，大图不动。返回 { dataUrl,
+   scale }，scale 是放大倍数（识别完要把 bbox 坐标除回去，见
+   rescaleOcrBoxes）。失败时返回原图（scale=1），绝不抛错。 */
+function prepareOcrImage(dataUrl) {
+  return new Promise(function (resolve) {
+    try {
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var nw = img.naturalWidth || img.width, nh = img.naturalHeight || img.height;
+          if (!nw || !nh || nw >= 900) return resolve({ dataUrl: dataUrl, scale: 1 });
+          var scale = Math.min(2, 1600 / nw);
+          if (scale <= 1.05) return resolve({ dataUrl: dataUrl, scale: 1 });
+          var cv = document.createElement('canvas');
+          cv.width = Math.round(nw * scale); cv.height = Math.round(nh * scale);
+          var ctx = cv.getContext('2d');
+          if (!ctx) return resolve({ dataUrl: dataUrl, scale: 1 });
+          ctx.drawImage(img, 0, 0, cv.width, cv.height);
+          resolve({ dataUrl: cv.toDataURL('image/jpeg', 0.92), scale: scale });
+        } catch (e) { resolve({ dataUrl: dataUrl, scale: 1 }); }
+      };
+      img.onerror = function () { resolve({ dataUrl: dataUrl, scale: 1 }); };
+      img.src = dataUrl;
+    } catch (e) { resolve({ dataUrl: dataUrl, scale: 1 }); }
+  });
+}
+/* 把放大后识别的 bbox 坐标除回原图尺寸（v2.5.1）。注意 Tesseract 返回的
+   data.words 与 data.lines[].words 共享同一批 bbox 对象（浅拷贝），同一
+   个 bbox 只除一次，否则会除两遍。 */
+function rescaleOcrBoxes(data, scale) {
+  if (!data || !scale || scale === 1) return;
+  var seen = [];
+  function rescaleBox(b) {
+    if (!b || typeof b.x0 !== 'number') return;
+    if (seen.indexOf(b) >= 0) return;
+    seen.push(b);
+    b.x0 /= scale; b.x1 /= scale; b.y0 /= scale; b.y1 /= scale;
+  }
+  function rescaleWord(w) {
+    if (!w) return;
+    rescaleBox(w.bbox);
+    (w.symbols || []).forEach(function (s) { rescaleBox(s.bbox); });
+  }
+  (data.words || []).forEach(rescaleWord);
+  (data.lines || []).forEach(function (ln) {
+    rescaleBox(ln.bbox);
+    (ln.words || []).forEach(rescaleWord);
+  });
+}
 function handleImageFile(file) {
   var status = $('#import-image-status');
   var preview = $('#import-image-preview');
@@ -1961,16 +2012,28 @@ function handleImageFile(file) {
   reader.onload = function () {
     importImageDataUrl = reader.result;
     preview.innerHTML = '<img class="img-preview" src="' + importImageDataUrl + '" alt="课表图片">';
+    /* 表格线检测与文字识别并行跑：像素网格不依赖 OCR 文字，任一失败都不影响另一路。
+       小图先放大再识别（prepareOcrImage），网格始终按原图尺寸算，识别完把
+       bbox 坐标除回原图尺寸，两路坐标才对得上。 */
+    var gridPromise = detectOcrGridFromDataUrl(importImageDataUrl);
+    var ocrPrepPromise = prepareOcrImage(importImageDataUrl);
+    var ocrScale = 1;
     loadScript(CDN_TESS).then(function () {
       status.textContent = '正在识别图片（第一次要下载中文语言包，请连 Wi-Fi）…';
-      return Tesseract.recognize(importImageDataUrl, 'chi_sim+eng', {
-        logger: function (m) {
-          if (m.status === 'recognizing text') status.textContent = '正在识别… ' + Math.round((m.progress || 0) * 100) + '%';
-          else if (m.status) status.textContent = '正在加载识别库… ' + m.status;
-        }
+      return ocrPrepPromise.then(function (prep) {
+        ocrScale = prep.scale || 1;
+        return Tesseract.recognize(prep.dataUrl, 'chi_sim+eng', {
+          logger: function (m) {
+            if (m.status === 'recognizing text') status.textContent = '正在识别… ' + Math.round((m.progress || 0) * 100) + '%';
+            else if (m.status) status.textContent = '正在加载识别库… ' + m.status;
+          }
+        });
       });
     }).then(function (res) {
       var data = res.data || {};
+      if (ocrScale !== 1) rescaleOcrBoxes(data, ocrScale);
+      return gridPromise.then(function (grid) {
+      if (grid) data.grid = grid;
       rawText.textContent = data.text || '';
       rawBox.hidden = false;
       lastOcrDebugData = buildOcrDebugData(data, file);
@@ -1988,6 +2051,7 @@ function handleImageFile(file) {
         status.textContent = '识别出 ' + parsed.courses.length + ' 门课（识别一定会错，请在下面逐项核对）' +
           (parsed.unparsed.length ? '，' + parsed.unparsed.length + ' 处没认出来' : '') + ' ' + diag;
       }
+      });
     }).catch(function (e) {
       status.className = 'status-line err';
       status.textContent = '识别失败：' + (e && e.message ? e.message : '未知错误') + '。可能是网络问题（语言包没下载下来）或图片太大。请重试，或对着图片用「手动输入」。';
@@ -2009,7 +2073,7 @@ function buildOcrDebugData(data, image, parsed) {
   return {
     format: 'luoshitong-ocr-debug',
     schemaVersion: 1,
-    appVersion: '2.5.0',
+    appVersion: '2.5.1',
     exportedAt: new Date().toISOString(),
     language: 'chi_sim+eng',
     image: {
@@ -2024,6 +2088,7 @@ function buildOcrDebugData(data, image, parsed) {
       courseCount: parsed.courses ? parsed.courses.length : 0,
       unparsedCount: parsed.unparsed ? parsed.unparsed.length : 0
     },
+    grid: data.grid || null,
     words: Array.isArray(data.words) ? data.words : [],
     lines: Array.isArray(data.lines) ? data.lines : []
   };
@@ -2066,6 +2131,141 @@ function copyOcrDebugData() {
   }
 }
 
+/* 表格线检测（v2.5.1）：直接从图片像素找课表网格，不再只靠表头文字定列。
+   表头文字在不同分辨率下认法不稳定——0.7x/2.0x 下“星期”一个都认不出（列
+   检测直接返回空、0 门）；1.5x 下周三~周日全认出，v2.5.0 的空缝路径因“恰好
+   3 个直接表头”的门禁没触发，回退等距拟合又把周一推错 100px 以上（周二的课
+   跑到周一）。而表格线是印出来的、随分辨率等比缩放：按列/行投影找暗像素占
+   比高的竖线/横线，再按格宽去掉左侧的窄标签列（一..五）和顶部的窄标题行
+   （标题/院系/星期行），剩下 7 列 × 5 行就是课表。
+   输入 gray 为行主序灰度数组（0 黑 ~ 255 白），返回 { vBounds:[8],
+   hBounds:[6], headerCy } 或 null（找不到就回退文字路径）。阈值和格宽判断
+   都用相对比例，不用绝对像素，所以同一张图在 0.7x~2.0x 下都能用。 */
+function detectTableGrid(gray, w, h) {
+  if (!gray || !w || !h || gray.length < w * h) return null;
+  var DARK = 110;
+  var colDark = [], rowDark = [], x, y;
+  for (x = 0; x < w; x++) colDark.push(0);
+  for (y = 0; y < h; y++) rowDark.push(0);
+  for (y = 0; y < h; y++) {
+    var rowBase = y * w;
+    for (x = 0; x < w; x++) {
+      if (gray[rowBase + x] < DARK) { colDark[x]++; rowDark[y]++; }
+    }
+  }
+  function findLines(frac, len, thr) {
+    var lines = [], start = -1, k;
+    for (k = 0; k < len; k++) {
+      if (frac[k] > thr) { if (start < 0) start = k; }
+      else if (start >= 0) { lines.push((start + k - 1) / 2); start = -1; }
+    }
+    if (start >= 0) lines.push((start + len - 1) / 2);
+    // 合并相距 <=3px 的线（同一条粗线被噪点劈成两段时）
+    var merged = [];
+    lines.forEach(function (v) {
+      var last = merged.length ? merged[merged.length - 1] : null;
+      if (last != null && v - last <= 3) merged[merged.length - 1] = (last + v) / 2;
+      else merged.push(v);
+    });
+    return merged;
+  }
+  function cellsFromLines(lines) {
+    // lines -> 相邻线之间的格宽；从左/上起去掉窄格（标签列/标题行），
+    // 窄的定义：小于其余格中位宽的一半。
+    var widths = [], k;
+    for (k = 0; k + 1 < lines.length; k++) widths.push(lines[k + 1] - lines[k]);
+    var drop = 0;
+    while (drop < widths.length) {
+      var rest = widths.slice(drop + 1);
+      if (!rest.length) break;
+      var sorted = rest.slice().sort(function (a, b) { return a - b; });
+      var med = sorted[Math.floor(sorted.length / 2)];
+      if (widths[drop] < med * 0.5) drop++;
+      else break;
+    }
+    return { bounds: lines.slice(drop), widths: widths.slice(drop) };
+  }
+  function tryThreshold(thr) {
+    var colFrac = [], rowFrac = [], k;
+    for (k = 0; k < w; k++) colFrac.push(colDark[k] / h);
+    for (k = 0; k < h; k++) rowFrac.push(rowDark[k] / w);
+    var vLines = findLines(colFrac, w, thr);
+    var hLines = findLines(rowFrac, h, thr);
+    if (vLines.length < 8 || hLines.length < 6) return null;
+    var v = cellsFromLines(vLines);
+    var hz = cellsFromLines(hLines);
+    if (v.bounds.length !== 8 || hz.bounds.length !== 6) return null;
+    // 校验：格宽/格高别太离谱（最宽不超过最窄的 4 倍，防标题文字误成线）
+    var vw = v.widths.slice().sort(function (a, b) { return a - b; });
+    var hw = hz.widths.slice().sort(function (a, b) { return a - b; });
+    if (vw[0] <= 0 || vw[vw.length - 1] / vw[0] > 4) return null;
+    if (hw[0] <= 0 || hw[hw.length - 1] / hw[0] > 4) return null;
+    // headerCy：被去掉的最后一个标题格（星期行）的中心
+    var headerCy = hz.bounds[0];
+    var droppedH = hLines.slice(0, hLines.length - hz.bounds.length);
+    if (droppedH.length >= 1) headerCy = (droppedH[droppedH.length - 1] + hz.bounds[0]) / 2;
+    return { vBounds: v.bounds, hBounds: hz.bounds, headerCy: headerCy };
+  }
+  return tryThreshold(0.45) || tryThreshold(0.30) || null;
+}
+/* 把表格线检测出的边界换算成解析器用的列/行：vBounds 8 个点定 7 列，
+   hBounds 6 个点定 5 行；headerCy 是星期行中心（供行检测与分组排除标题用）。 */
+function gridToColsRows(grid) {
+  if (!grid || !grid.vBounds || !grid.hBounds) return null;
+  if (grid.vBounds.length !== 8 || grid.hBounds.length !== 6) return null;
+  var cols = [], rows = [], i;
+  var rowHeights = [];
+  for (i = 0; i < 5; i++) rowHeights.push(grid.hBounds[i + 1] - grid.hBounds[i]);
+  rowHeights.sort(function (a, b) { return a - b; });
+  var rowH = rowHeights[Math.floor(rowHeights.length / 2)];
+  var headerCy = (typeof grid.headerCy === 'number') ? grid.headerCy : grid.hBounds[0] - rowH * 0.15;
+  for (i = 0; i < 7; i++) {
+    var x0 = grid.vBounds[i], x1 = grid.vBounds[i + 1];
+    cols.push({ weekday: i + 1, x0: x0, x1: x1, cx: (x0 + x1) / 2, cy: headerCy, w: Math.max(x1 - x0, 1), direct: true });
+  }
+  for (i = 0; i < 5; i++) {
+    rows.push({ slot: i + 1, cy: (grid.hBounds[i] + grid.hBounds[i + 1]) / 2 });
+  }
+  return { cols: cols, rows: rows };
+}
+/* 从图片 dataURL 检测表格线（v2.5.1）：把图画到 canvas（最长边 ≤1400px 以控
+   计算量），读灰度像素跑 detectTableGrid，再把边界按原图尺寸缩放回去。
+   任何一步失败都返回 null（调用方回退文字路径），绝不抛错。 */
+function detectOcrGridFromDataUrl(dataUrl) {
+  return new Promise(function (resolve) {
+    try {
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var nw = img.naturalWidth || img.width, nh = img.naturalHeight || img.height;
+          if (!nw || !nh) return resolve(null);
+          var scale = Math.min(1, 1400 / Math.max(nw, nh));
+          var cw = Math.max(1, Math.round(nw * scale)), ch = Math.max(1, Math.round(nh * scale));
+          var cv = document.createElement('canvas');
+          cv.width = cw; cv.height = ch;
+          var ctx = cv.getContext('2d');
+          if (!ctx) return resolve(null);
+          ctx.drawImage(img, 0, 0, cw, ch);
+          var px = ctx.getImageData(0, 0, cw, ch).data;
+          var gray = new Uint8Array(cw * ch), k;
+          for (k = 0; k < cw * ch; k++) {
+            gray[k] = Math.round((px[k * 4] * 299 + px[k * 4 + 1] * 587 + px[k * 4 + 2] * 114) / 1000);
+          }
+          var grid = detectTableGrid(gray, cw, ch);
+          if (!grid) return resolve(null);
+          var back = 1 / scale;
+          resolve({
+            vBounds: grid.vBounds.map(function (v) { return v * back; }),
+            hBounds: grid.hBounds.map(function (v) { return v * back; }),
+            headerCy: grid.headerCy * back
+          });
+        } catch (e) { resolve(null); }
+      };
+      img.onerror = function () { resolve(null); };
+      img.src = dataUrl;
+    } catch (e) { resolve(null); }
+  });
+}
 /* OCR 结果解析：尽力而为，一定会错，靠核对列表兜底。
    思路：用词级坐标框定位「星期一..日」表头定列、左侧「一..五」定行，
    再把词按格子归组；每格按「课程名 / 教师 [周次][时段] / 教室」的格式拆。
@@ -2095,9 +2295,18 @@ function parseOcrResult(data) {
   var words = (data.words || []).filter(function (w) { return w.text && String(w.text).trim(); });
   var courses = [], unparsed = [];
   if (!words.length) return { courses: courses, unparsed: unparsed, colCount: 0, rowCount: 0 };
-  var cols = detectOcrColumns(words);
-  cols = calibrateOcrColumns(words, data.lines, cols); // v2.4.6：正文词 cx 聚类＋漂移拟合校准列位置
-  var rows = detectOcrRows(words, cols, data.lines);
+  var cols, rows;
+  /* v2.5.1：有表格线检测结果时优先用它定列/行（像素网格不随 OCR 文字质量
+     漂移）；没有或无效时回退原来的文字路径。 */
+  var gridColsRows = (data.grid && data.grid.vBounds) ? gridToColsRows(data.grid) : null;
+  if (gridColsRows) {
+    cols = gridColsRows.cols;
+    rows = gridColsRows.rows;
+  } else {
+    cols = detectOcrColumns(words);
+    cols = calibrateOcrColumns(words, data.lines, cols); // v2.4.6：正文词 cx 聚类＋漂移拟合校准列位置
+    rows = detectOcrRows(words, cols, data.lines);
+  }
   if (cols.length === 7 && rows.length >= 2) {
     var cells = groupOcrWords(words, cols, rows);
     Object.keys(cells).forEach(function (key) {
@@ -2776,6 +2985,11 @@ function groupOcrWords(words, cols, rows) {
     var cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
     if (/^星期[一二三四五六日]$/.test(t)) return; // 表头
     if (cy < headerCy - 10) return; // 表头以上的标题行
+    /* 表头行本身（v2.5.1）：Tesseract 常把“星期X”拆成“星期”+单字，单字
+       （五/六/日）不匹配上面的整词正则，会漏进第一行格子当课程名（如 5-1 格
+       认成“星期五”、4-1 格的老师认成“星期四”）。星期行中心上下各 1/4 行距
+       内的词一律不要——正文第一行离星期行中心至少约半行距，不会误伤。 */
+    if (Math.abs(cy - headerCy) <= rowGap * 0.25) return;
     if (b.x1 <= cols[0].x0 && /^[一二三四五]$/.test(t)) return; // 行标
     /* 列归属：落在多个列扩展范围的重叠区时取中心最近的列（原逻辑是“最后一个匹配的列
        胜出”，会把格子右沿的词错分到下一列，如 '(I)' 飘到周二格、'单周][3-4节]' 飘到周日格）。 */
@@ -2946,9 +3160,22 @@ function parseOcrCell(text, weekday, slotFromRow) {
        周次实在取不到时，不再丢进没认出来的行，而是作为核对行返回、周次留空待
        用户填（核对列表里该行会标周次未填，保存时自动跳过未填周次的行，与“加一
        行空白”的空周次行同一套处理）。纯符号碎片（汉字不足 4 个连续）仍进没认
-       出来的行。 */
-    if (/[\u4e00-\u9fa5]{4,}/.test(name) && (hasSlotPattern || room) && slot) {
-      return makeImportRow({ name: name, teacher: teacher, room: room, weekday: weekday, slot: slot, weeksText: '' });
+       出来的行。
+       晋升名字回退（v2.5.1）：课程名被 OCR 拆到两行时（如“人法”+“道德与”），
+       单行都没有连续 4 个汉字，名字门槛会把整格丢进没认出来的行。改在 clean
+       各行拼接后的文本里找最长的连续汉字串（≥4 字）做名字——名字仍可能带错
+       字，但课不会丢，核对时用户一眼就能改。 */
+    var promoteName = name;
+    if (!/[\u4e00-\u9fa5]{4,}/.test(promoteName)) {
+      var joinedClean = clean.join('').replace(/\s+/g, '');
+      var nameRuns = joinedClean.match(/[\u4e00-\u9fa5]{4,}/g) || [];
+      if (nameRuns.length) {
+        nameRuns.sort(function (a, b) { return b.length - a.length; });
+        promoteName = nameRuns[0];
+      }
+    }
+    if (/[\u4e00-\u9fa5]{4,}/.test(promoteName) && (hasSlotPattern || room) && slot) {
+      return makeImportRow({ name: promoteName, teacher: teacher, room: room, weekday: weekday, slot: slot, weeksText: '' });
     }
     return null;
   }
