@@ -1,4 +1,4 @@
-/* 漯食通 v2.6.3 · 移动优先 · Quiet Campus */
+/* 漯食通 v2.6.4 · 移动优先 · Quiet Campus */
 :root {
   --accent: #e86a17;
   --accent-dark: #c85a10;
@@ -330,7 +330,7 @@ textarea {
 .view-title { font-size: 18px; font-weight: 800; margin: 2px 0 10px; }
 
 /* =========================================================
-   v2.6.3 · Quiet Campus
+   v2.6.1 · Quiet Campus
    暖白、墨黑、系统蓝；低噪音层级 + 轻量动效
    ========================================================= */
 :root {
@@ -412,6 +412,7 @@ code { background: #ededf0; color: #47474c; border-radius: 6px; }
   letter-spacing: .01em;
 }
 .brand-side { margin-left: auto; gap: 7px; }
+.brand-side { position: relative; }
 .brand-logo {
   width: 34px;
   height: 34px;
@@ -431,6 +432,36 @@ code { background: #ededf0; color: #47474c; border-radius: 6px; }
   font-weight: 600;
 }
 .brand-side:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 14px; }
+.brand-side.laugh .brand-logo { animation: mascotLaugh .65s cubic-bezier(.2,.8,.2,1); }
+.mascot-laugh-burst {
+  position: absolute;
+  top: -20px;
+  right: -4px;
+  z-index: 70;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(255,255,255,.96);
+  color: #e08a2e;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 8px 20px rgba(24,27,33,.16);
+  pointer-events: none;
+  animation: laughBurst 1s cubic-bezier(.2,.8,.2,1) both;
+}
+@keyframes mascotLaugh {
+  0% { transform: scale(1) rotate(0); }
+  22% { transform: scale(1.18) rotate(-9deg) translateY(-7px); }
+  46% { transform: scale(.93) rotate(8deg); }
+  72% { transform: scale(1.12) rotate(-4deg) translateY(-3px); }
+  100% { transform: scale(1) rotate(0); }
+}
+@keyframes laughBurst {
+  0% { opacity: 0; transform: translateY(8px) scale(.5); }
+  20% { opacity: 1; transform: translateY(-8px) scale(1.1); }
+  80% { opacity: 1; transform: translateY(-18px) scale(1); }
+  100% { opacity: 0; transform: translateY(-24px) scale(.9); }
+}
 .header-meta { display: flex; align-items: center; gap: 12px; margin-top: 9px; }
 .brand-date {
   flex: 0 0 auto;

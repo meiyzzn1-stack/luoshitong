@@ -1,4 +1,4 @@
-/* 漯食通 v2.6.3 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
+/* 漯食通 v2.6.4 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -1165,7 +1165,7 @@ var QZXY_VERSION = '6.5.28';
 var QZXY_CONFIG_KEYS = 'module_list,advertise_type,question_list,service_phone_list,banner_list_app,activity_list_app,aliCard_popup_config';
 var CDN_QZXY_MD5 = 'https://cdn.jsdelivr.net/npm/blueimp-md5@2.19.0/js/md5.min.js';
 var CDN_QZXY_MD5_BACKUP = 'https://cdn.bootcdn.net/ajax/libs/blueimp-md5/2.19.0/js/md5.min.js';
-var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.6.3';
+var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.6.4';
 var QZXY_SESSION_KEY = 'luoshitong_qzxy_session';
 var QZXY_DEVICES_KEY = 'luoshitong_qzxy_devices';
 var QZXY_REFRESH_MS = 30000;
@@ -1912,6 +1912,50 @@ function buildFeedbackMailto() {
     '&body=' + encodeURIComponent(body);
 }
 
+/* ---------- 奶娃大笑：点按动画 + 短笑声，同时照常跳创作者中心 ---------- */
+var mascotAudio = null;
+var mascotLaughTimer = null;
+function mascotPlayLaugh() {
+  try {
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    if (!mascotAudio) mascotAudio = new Ctx();
+    if (mascotAudio.state === 'suspended') mascotAudio.resume();
+    var bursts = [[0, 0.14, 240], [0.18, 0.14, 280], [0.38, 0.2, 330], [0.62, 0.16, 260]];
+    bursts.forEach(function (b) {
+      var osc = mascotAudio.createOscillator();
+      var gain = mascotAudio.createGain();
+      var t0 = mascotAudio.currentTime + b[0];
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(b[2], t0);
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(0.12, t0 + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + b[1]);
+      osc.connect(gain); gain.connect(mascotAudio.destination);
+      osc.start(t0); osc.stop(t0 + b[1] + 0.04);
+    });
+  } catch (e) { /* 无音频支持时静默跳过 */ }
+}
+function mascotLaugh() {
+  var side = $('.brand-side');
+  var header = $('.app-header');
+  if (side) {
+    side.classList.remove('laugh');
+    void side.offsetWidth;
+    side.classList.add('laugh');
+  }
+  if (header) {
+    var burst = document.createElement('span');
+    burst.className = 'mascot-laugh-burst';
+    burst.textContent = '😂 哈哈哈';
+    header.appendChild(burst);
+    setTimeout(function () { if (burst.parentNode) burst.parentNode.removeChild(burst); }, 1100);
+  }
+  mascotPlayLaugh();
+  if (mascotLaughTimer) clearTimeout(mascotLaughTimer);
+  mascotLaughTimer = setTimeout(function () { if (side) side.classList.remove('laugh'); }, 900);
+}
+
 function bindEvents() {
   $('#onboarding-skip').addEventListener('click', function () { dismissOnboarding(true); });
   $('#onboarding-back').addEventListener('click', function () { setOnboardingStep(onboardingState.step - 1); });
@@ -1937,6 +1981,10 @@ function bindEvents() {
   });
   $$('[data-goto]').forEach(function (el) {
     el.addEventListener('click', function () { switchView(el.getAttribute('data-goto')); });
+  });
+  $('#brand-side').addEventListener('click', mascotLaugh);
+  $('#brand-side').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); mascotLaugh(); }
   });
   $$('[data-back]').forEach(function (b) {
     b.addEventListener('click', function () { switchView(b.getAttribute('data-back')); });
@@ -2190,8 +2238,8 @@ var CDN_XLSX = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
    起因：手机上 cdn.jsdelivr.net 主脚本直接加载失败，整条识别链就断了。 */
 var TESS_RUNTIME_SOURCES = [
   {
-    script: 'assets/tesseract.min.js?v=2.6.3',
-    workerPath: 'assets/tesseract-worker.min.js?v=2.6.3'
+    script: 'assets/tesseract.min.js?v=2.6.4',
+    workerPath: 'assets/tesseract-worker.min.js?v=2.6.4'
   },
   {
     script: 'https://fastly.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
@@ -2689,7 +2737,7 @@ function buildOcrDebugData(data, image, parsed) {
   return {
     format: 'luoshitong-ocr-debug',
     schemaVersion: 1,
-    appVersion: '2.6.3',
+    appVersion: '2.6.4',
     exportedAt: new Date().toISOString(),
     language: 'chi_sim+eng',
     image: {
