@@ -1,4 +1,4 @@
-/* 漯食通 v2.5.2 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
+/* 漯食通 v2.5.3 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -2222,16 +2222,20 @@ function handleImageFile(file) {
       var parsed = parseOcrResult(data);
       lastOcrDebugData = buildOcrDebugData(data, file, parsed);
       var diag = '（表头认出 ' + (parsed.colCount || 0) + '/7 · 行认出 ' + (parsed.rowCount || 0) + '/5）';
-      parsed.courses.forEach(function (c) { importRows.push(c); });
-      renderReviewList();
-      renderUnparsed(parsed.unparsed);
-      if (!parsed.courses.length) {
-        status.className = 'status-line err';
-        status.textContent = '没从图片里认出课程。图片可能太糊、太暗或不是课程总览表。请对着上面这张图，用「手动输入」一门一门填。' + diag;
-      } else {
-        status.textContent = '识别出 ' + parsed.courses.length + ' 门课（识别一定会错，请在下面逐项核对）' +
-          (parsed.unparsed.length ? '，' + parsed.unparsed.length + ' 处没认出来' : '') + ' ' + diag;
-      }
+      // v2.5.3：纠错层（词典加载是异步的，失败时直接用未纠正的结果，不卡住导入）。
+      applyOcrCorrection(parsed).then(function (result) {
+        result.courses.forEach(function (c) { importRows.push(c); });
+        renderReviewList();
+        renderUnparsed(parsed.unparsed);
+        if (!parsed.courses.length) {
+          status.className = 'status-line err';
+          status.textContent = '没从图片里认出课程。图片可能太糊、太暗或不是课程总览表。请对着上面这张图，用「手动输入」一门一门填。' + diag;
+        } else {
+          status.textContent = '识别出 ' + parsed.courses.length + ' 门课（识别一定会错，请在下面逐项核对）' +
+            (parsed.unparsed.length ? '，' + parsed.unparsed.length + ' 处没认出来' : '') +
+            (result.corrections.length ? '，已自动纠正 ' + result.corrections.length + ' 处名字/老师/教室/周次，请核对' : '') + ' ' + diag;
+        }
+      });
       });
     }).catch(function (e) {
       status.className = 'status-line err';
@@ -2245,6 +2249,65 @@ function handleImageFile(file) {
   reader.readAsDataURL(file);
 }
 
+/* ---------- 图片导入纠错：加载参考词典（v2.5.3） ----------
+   词典 = 仓库里全部班级的课表（data/classes.json 列出的文件）＋ 内置常见课名。
+   只在图片导入时用；加载失败（没网/文件不存在）时退回只有常见课名的词典，
+   Tier 1 照常跑，Tier 2（位置兜底）因没有已知班级而不触发。结果缓存，
+   同一次打开只拉一次。 */
+var correctionDictCache = null;
+function normClassNameForMatch(name) {
+  return String(name || '').replace(/\s+/g, '').replace(/[（(]本科[）)]/g, '').replace(/[（(]专科[）)]/g, '');
+}
+function loadCorrectionDict() {
+  if (correctionDictCache) return Promise.resolve(correctionDictCache);
+  var classes = (typeof CLASSES !== 'undefined' && CLASSES && CLASSES.length) ? CLASSES.slice() : null;
+  var classesPromise = classes ? Promise.resolve(classes) : fetch('data/classes.json')
+    .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+    .then(function (data) { return (data && data.classes) || []; })
+    .catch(function () { return []; });
+  return classesPromise.then(function (list) {
+    var jobs = (list || []).filter(function (c) { return c && c.file; }).map(function (c) {
+      return fetch('data/' + c.file)
+        .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+        .then(function (data) { return { classId: c.id, className: c.name || '', courses: (data && data.courses) || [] }; })
+        .catch(function () { return null; });
+    });
+    return Promise.all(jobs);
+  }).then(function (sources) {
+    var dict = buildCorrectionDict(sources.filter(function (s) { return !!s; }));
+    // 已知班级：优先用导入页填的班级名匹配仓库班级；没填时用当前已选的班；
+    // 都没有就不触发 Tier 2（只跑 Tier 1 文本匹配）。
+    var knownClassId = null;
+    var typed = '';
+    try { var input = document.getElementById('import-class-name'); if (input) typed = input.value.trim(); } catch (e) { /* 忽略 */ }
+    if (typed) {
+      var want = normClassNameForMatch(typed);
+      (CLASSES || []).forEach(function (c) {
+        if (normClassNameForMatch(c.name) === want) knownClassId = c.id;
+      });
+    }
+    if (!knownClassId && typeof currentClassId !== 'undefined' && currentClassId) {
+      var cur = findClass(currentClassId);
+      if (cur && cur.kind === 'repo') knownClassId = currentClassId;
+    }
+    correctionDictCache = { dict: dict, knownClassId: knownClassId };
+    return correctionDictCache;
+  }).catch(function () {
+    correctionDictCache = { dict: buildCorrectionDict([]), knownClassId: null };
+    return correctionDictCache;
+  });
+}
+function applyOcrCorrection(parsed) {
+  var fallback = { courses: parsed.courses, corrections: [] };
+  try {
+    return loadCorrectionDict().then(function (info) {
+      try {
+        return correctOcrCourses(parsed.courses, parsed.rawCells || {}, info.dict, { knownClassId: info.knownClassId });
+      } catch (e) { return fallback; }
+    }).catch(function () { return fallback; });
+  } catch (e) { return Promise.resolve(fallback); }
+}
+
 /* 调试导出：words / lines 直接保留 Tesseract 返回的原始对象，
    不裁剪 bbox、confidence 或其他字段。真实图片数据用于修解析逻辑。 */
 function buildOcrDebugData(data, image, parsed) {
@@ -2254,7 +2317,7 @@ function buildOcrDebugData(data, image, parsed) {
   return {
     format: 'luoshitong-ocr-debug',
     schemaVersion: 1,
-    appVersion: '2.5.2',
+    appVersion: '2.5.3',
     exportedAt: new Date().toISOString(),
     language: 'chi_sim+eng',
     image: {
@@ -2475,7 +2538,7 @@ function detectOcrGridFromDataUrl(dataUrl) {
 function parseOcrResult(data) {
   var words = (data.words || []).filter(function (w) { return w.text && String(w.text).trim(); });
   var courses = [], unparsed = [];
-  if (!words.length) return { courses: courses, unparsed: unparsed, colCount: 0, rowCount: 0 };
+  if (!words.length) return { courses: courses, unparsed: unparsed, colCount: 0, rowCount: 0, rawCells: {} };
   var cols, rows;
   /* v2.5.1：有表格线检测结果时优先用它定列/行（像素网格不随 OCR 文字质量
      漂移）；没有或无效时回退原来的文字路径。 */
@@ -2534,7 +2597,7 @@ function parseOcrResult(data) {
       });
     });
   }
-  return { courses: courses, unparsed: unparsed, colCount: cols.length, rowCount: rows.length };
+  return { courses: courses, unparsed: unparsed, colCount: cols.length, rowCount: rows.length, rawCells: cells || {} };
 }
 /* 表头检测：先精确匹配「星期X」，再放宽接受含「星期」＋一二三四五六日任一字的词
    （如「星期四|」「|星期六」，Tesseract 常把表头认劈、认错）；认出 ≥3 个就用相邻表头的中位
@@ -3362,6 +3425,352 @@ function parseOcrCell(text, weekday, slotFromRow) {
   }
   if (!slot) return null;
   return makeImportRow({ name: name, teacher: teacher, room: room, weekday: weekday, slot: slot, weeksText: weeksLabel });
+}
+
+/* ---------- 图片导入纠错层（v2.5.3） ----------
+   Tesseract 认中文课表常把字认劈、认错（“信息技术”→“信息爽技术”、
+   “聂艳芳”→“么艳芳”），只调解析参数到不了 98%。纠错层跑在 parseOcrResult
+   之后、核对列表之前，用“已知课程/老师名单”把 OCR 文本模糊匹配回正确值。
+   两档：
+   Tier 1 —— 纯文本多信号模糊匹配（未知班级也可用）：课程名相似度 +
+     老师片段 + 教室代码 + 周次重合度加权打分，超过阈值且与第二名拉开差距
+     才认领；仓库词条优先，仓库没有接近的才看内置常见课名（只纠名字）。
+   Tier 2 —— 位置兜底（仅已知班级）：Tier 1 没认领、且该（星期，时段）在
+     已知班级的课表里恰好只有一门非晚自习课时，整门照抄。被 OCR 彻底打碎
+     的格子（如 5-1 职业生涯规划、6-2 共同体）靠这档救回来。
+   晚自习永不进纠错词典（图片里没有晚自习格；3-5 位置同时有国安和晚自习，
+   不能把国安纠成晚自习）。只动图片导入，不动 Excel/手动导入，不动任何
+   localStorage 键。 */
+function commonCourseNames() {
+  return [
+    '大学英语', '大学语文', '高等数学', '线性代数', '概率论与数理统计',
+    '大学物理', '大学化学', '思想道德与法治', '中国近现代史纲要',
+    '马克思主义基本原理', '毛泽东思想和中国特色社会主义理论体系概论',
+    '习近平新时代中国特色社会主义思想概论', '形势与政策', '军事理论',
+    '体育', '大学生心理健康教育', '大学生职业生涯发展与规划',
+    '国家安全教育', '信息技术', '计算机应用基础', '计算机基础',
+    '管理学基础', '管理学', '经济学', '会计学基础', '市场营销学',
+    '电子商务基础', '电子商务概论', '网络营销', '跨境电商实务',
+    '中华民族共同体概论', '劳动教育', '创新创业基础', '就业指导',
+    '大学体育', '军事技能', 'C语言程序设计', 'Python程序设计',
+    '数据库原理与应用', '网页设计与制作', '统计学', '经济法'
+  ];
+}
+/* 归一化：全角转半角，去空白与标点，只剩中文、数字、字母（大写）。 */
+function normOcrText(s) {
+  return String(s == null ? '' : s)
+    .replace(/[Ａ-Ｚａ-ｚ０-９]/g, function (ch) { return String.fromCharCode(ch.charCodeAt(0) - 0xFEE0); })
+    .replace(/[（(]/g, '(').replace(/[）)]/g, ')')
+    .replace(/[\s|“”"'、，,。:：;；·•\-_~\[\]()<>《》]/g, '')
+    .toUpperCase();
+}
+/* 教室码归一化：只剩大写字母＋数字，如 K1-505 → K1505。 */
+function normRoomCode(s) {
+  return String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+function lcsLen(a, b) {
+  a = String(a || ''); b = String(b || '');
+  if (!a || !b) return 0;
+  var prev = [], cur = [], i, j;
+  for (j = 0; j <= b.length; j++) prev[j] = 0;
+  for (i = 1; i <= a.length; i++) {
+    cur[0] = 0;
+    for (j = 1; j <= b.length; j++) {
+      cur[j] = a.charAt(i - 1) === b.charAt(j - 1) ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1]);
+    }
+    var tmp = prev; prev = cur; cur = tmp;
+  }
+  return prev[b.length];
+}
+/* 字符串相似度：LCS 的 Dice 系数，中文短文本够用。 */
+function strSim(a, b) {
+  a = String(a || ''); b = String(b || '');
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  return 2 * lcsLen(a, b) / (a.length + b.length);
+}
+function jaccardWeeks(a, b) {
+  a = a || []; b = b || [];
+  if (!a.length || !b.length) return 0;
+  var inB = {}, inter = 0;
+  b.forEach(function (x) { inB[x] = 1; });
+  a.forEach(function (x) { if (inB[x]) inter++; });
+  var union = a.length + b.length - inter;
+  return union ? inter / union : 0;
+}
+function weeksLabelOf(weeks) {
+  var w = (weeks || []).slice().sort(function (a, b) { return a - b; });
+  if (!w.length) return '';
+  if (w.length === 1) return w[0] + '周';
+  var min = w[0], max = w[w.length - 1];
+  if (w.length === max - min + 1) return min + '-' + max + '周';
+  var odd = w.every(function (x) { return x % 2 === 1; });
+  var even = w.every(function (x) { return x % 2 === 0; });
+  if (odd) return min + '-' + max + '周（单周）';
+  if (even) return min + '-' + max + '周（双周）';
+  return w.join('、') + '周';
+}
+/* 从格子原始文本里抠周次（比解析出的 weeks 更可信：解析可能把节次
+   “[1-2节]”误当周次，如 s20 的 4-1 格被解析成 [1,2]，原文里其实有 [5-19）。
+   规则：首选区间后面紧跟“周”（中间最多夹 3 个杂字，如 [5-19Ye:周]）；
+   其次整格只有一个区间且没有“节”；最后才认“19周”这种单周写法。
+   区间前面紧挨着字母/数字时当成教室码（如 K4-105 里的 4-105）跳过，
+   但 t/T 开头（如 t18-19）是 Tesseract 把“[”认劈了，照认。 */
+function extractOcrWeeks(rawText) {
+  var compact = String(rawText == null ? '' : rawText).replace(/\s+/g, '');
+  if (!compact || /每周/.test(compact)) return null; // “每周”是本校 5–19 周的简写，纠错层不猜
+  compact = compact
+    .replace(/([-~～])[|/]+(?=\d)/g, '$1')
+    .replace(/(\d)[|/]+(?=[-~～])/g, '$1')
+    .replace(/(\d)_(\d)/g, '$1-$2');
+  var odd = /单周/.test(compact) || (/单/.test(compact) && !/双/.test(compact));
+  var even = /双周/.test(compact);
+  var applyParity = function (weeks) {
+    if (odd) return weeks.filter(function (w) { return w % 2 === 1; });
+    if (even) return weeks.filter(function (w) { return w % 2 === 0; });
+    return weeks;
+  };
+  var re = /(\d+)[-~～](\d+)/g, m, best = null, bestDist = 1e9, ranges = [];
+  while ((m = re.exec(compact))) {
+    var before = compact.charAt(m.index - 1) || '';
+    if (/[A-Za-z0-9]/.test(before) && before !== 't' && before !== 'T') continue;
+    var a = Math.min(+m[1], +m[2]), b = Math.max(+m[1], +m[2]);
+    if (a < 1 || b > 30 || a >= b) continue;
+    ranges.push({ a: a, b: b });
+    var after = compact.slice(re.lastIndex, re.lastIndex + 5);
+    var zhouAt = after.indexOf('周');
+    if (zhouAt >= 0 && zhouAt <= 3 && zhouAt < bestDist) { bestDist = zhouAt; best = { a: a, b: b }; }
+  }
+  if (best) return applyParity(weeksRange(best.a, best.b));
+  if (ranges.length === 1 && !/节/.test(compact)) return applyParity(weeksRange(ranges[0].a, ranges[0].b));
+  if (!ranges.length) {
+    var sm = compact.match(/(\d+)周/);
+    if (sm && +sm[1] >= 1 && +sm[1] <= 30) return [+sm[1]];
+  }
+  return null;
+}
+/* 教室码模糊比对：右对齐逐位比，数字位必须全对（K1-506 不是 K1-505），
+   字母位认错算 OCR 混淆（如 lka-103 里的 l/a），给 0.8；完全一致给 1。
+   数字位错一位直接 0——同楼不同教室只差一位数，不能含糊。 */
+function roomTokenScore(token, refRoom) {
+  var t = normRoomCode(token), r = normRoomCode(refRoom);
+  if (!t || !r) return 0;
+  if (t === r) return 1;
+  if (t.indexOf(r) >= 0 || r.indexOf(t) >= 0) return 0.9;
+  var i = t.length - 1, j = r.length - 1, match = 0, total = r.length;
+  while (i >= 0 && j >= 0) {
+    var ct = t.charAt(i), cr = r.charAt(j);
+    if (/\d/.test(ct) && /\d/.test(cr) && ct !== cr) return 0;
+    if (ct === cr) match++;
+    i--; j--;
+  }
+  return match / total >= 0.6 ? 0.8 : 0;
+}
+/* 词条打分：名字（解析名、各词、汉字连串、整格归一化文本取最高）0.45、
+   老师（名字各字在原文里出现比例，或解析出的老师相似度取高）0.20、
+   教室（教室码比对）0.15、周次（Jaccard）0.20；缺失的信号不参与加权。 */
+function scoreCorrectionEntry(entry, rawText, parsed) {
+  var raw = String(rawText || '');
+  var compact = normOcrText(raw);
+  var nameNorm = normOcrText(entry.name);
+  var candidates = [];
+  if (parsed && parsed.name && !/^待确认/.test(parsed.name)) candidates.push(normOcrText(parsed.name));
+  raw.split(/[\s\n]+/).forEach(function (w) { var n = normOcrText(w); if (n) candidates.push(n); });
+  var cjkJoined = (raw.match(/[\u4e00-\u9fa5]+/g) || []).join('');
+  if (cjkJoined) candidates.push(cjkJoined);
+  if (compact) candidates.push(compact);
+  var nameSim = 0;
+  candidates.forEach(function (c) { var s = strSim(c, nameNorm); if (s > nameSim) nameSim = s; });
+  var teacherSim = null;
+  if (entry.teacher) {
+    var tNorm = normOcrText(String(entry.teacher).replace(/[（(].*$/, ''));
+    var tSim = 0;
+    if (tNorm) {
+      var found = 0;
+      for (var i = 0; i < tNorm.length; i++) if (compact.indexOf(tNorm.charAt(i)) >= 0) found++;
+      tSim = found / tNorm.length;
+    }
+    if (parsed && parsed.teacher) {
+      var pSim = strSim(normOcrText(parsed.teacher), tNorm);
+      if (pSim > tSim) tSim = pSim;
+    }
+    teacherSim = tSim;
+  }
+  var roomSim = null;
+  var refRoom = normRoomCode(entry.roomShort || entry.room);
+  if (refRoom) {
+    var rSim = 0;
+    var tokens = raw.match(/[A-Za-z][A-Za-z0-9-]*\d[0-9A-Za-z-]*/g) || [];
+    tokens.forEach(function (tok) {
+      var s = roomTokenScore(tok, refRoom);
+      if (s > rSim) rSim = s;
+    });
+    if (parsed && parsed.room && normRoomCode(parsed.room) === refRoom) rSim = 1;
+    roomSim = rSim;
+  }
+  var ocrWeeks = extractOcrWeeks(raw);
+  if ((!ocrWeeks || !ocrWeeks.length) && parsed && parsed.weeks && parsed.weeks.length) ocrWeeks = parsed.weeks.slice();
+  var weeksSim = null;
+  if (entry.weeks && entry.weeks.length && ocrWeeks && ocrWeeks.length) weeksSim = jaccardWeeks(ocrWeeks, entry.weeks);
+  var sum = 0.45 * nameSim, wsum = 0.45;
+  if (teacherSim !== null) { sum += 0.20 * teacherSim; wsum += 0.20; }
+  if (roomSim !== null) { sum += 0.15 * roomSim; wsum += 0.15; }
+  if (weeksSim !== null) { sum += 0.20 * weeksSim; wsum += 0.20; }
+  return { score: wsum ? sum / wsum : 0, nameSim: nameSim, teacherSim: teacherSim, roomSim: roomSim, weeksSim: weeksSim, ocrWeeks: ocrWeeks };
+}
+/* 两个词条纠出来的字段是否完全一样（同名课在不同位置出现时字段相同，
+   第二名不构成歧义，不用卡差距）。 */
+function sameCorrectionFields(a, b) {
+  if (!a || !b) return false;
+  return a.name === b.name && (a.teacher || '') === (b.teacher || '') &&
+    normRoomCode(a.roomShort || a.room) === normRoomCode(b.roomShort || b.room) &&
+    JSON.stringify((a.weeks || []).slice().sort(function (x, y) { return x - y; })) ===
+    JSON.stringify((b.weeks || []).slice().sort(function (x, y) { return x - y; }));
+}
+/* 词典：sources 是 [{classId, className, courses}]（仓库课表 JSON 的 courses
+   原样传入）；晚自习排除；同名同老师同教室同周次的条目合并成一条，positions
+   记下它出现过的所有（班级，星期，时段）；内置常见课名只补仓库里没有的名字。 */
+function buildCorrectionDict(sources, commonNames) {
+  var dict = [], byKey = {};
+  (sources || []).forEach(function (src) {
+    (src.courses || []).forEach(function (c) {
+      if (!c || !c.name || c.name === '晚自习') return;
+      var key = [normOcrText(c.name), normOcrText(c.teacher || ''), normRoomCode(c.roomShort || c.room), (c.weeks || []).join(',')].join('|');
+      var entry = byKey[key];
+      if (!entry) {
+        entry = { name: c.name, teacher: c.teacher || '', room: c.room || '', roomShort: c.roomShort || '', weeks: (c.weeks || []).slice(), positions: [], source: 'repo' };
+        byKey[key] = entry;
+        dict.push(entry);
+      }
+      entry.positions.push({ classId: src.classId || '', weekday: c.weekday, slot: c.slot });
+    });
+  });
+  var names = commonNames || commonCourseNames();
+  names.forEach(function (n) {
+    var dup = false;
+    dict.forEach(function (e) { if (normOcrText(e.name) === normOcrText(n)) dup = true; });
+    if (!dup) dict.push({ name: n, teacher: '', room: '', roomShort: '', weeks: null, positions: [], source: 'common' });
+  });
+  return dict;
+}
+/* 纠错主函数（纯函数）：courses 是 parseOcrResult 的解析结果，rawCells 是
+   “星期-时段”→格子原始文本，dict 是 buildCorrectionDict 的词典。
+   opts: {knownClassId（已知班级才触发 Tier 2）, threshold（默认 0.5）,
+   margin（默认 0.05）}。返回 {courses（已纠正的副本）, corrections:
+   [{key, tier, fields, name}]}，供界面报“已自动纠正 X 处”。 */
+function correctOcrCourses(courses, rawCells, dict, opts) {
+  opts = opts || {};
+  var threshold = typeof opts.threshold === 'number' ? opts.threshold : 0.5;
+  var margin = typeof opts.margin === 'number' ? opts.margin : 0.05;
+  var knownClassId = opts.knownClassId || null;
+  var list = Array.isArray(courses) ? courses : [];
+  var cells = rawCells || {};
+  var entries = Array.isArray(dict) ? dict : [];
+  var repoEntries = entries.filter(function (e) { return e.source !== 'common'; });
+  var commonEntries = entries.filter(function (e) { return e.source === 'common'; });
+  var sortedWeeks = function (w) { return (w || []).slice().sort(function (a, b) { return a - b; }); };
+  var out = [], corrections = [];
+  list.forEach(function (course) {
+    var c = {};
+    Object.keys(course || {}).forEach(function (k) { c[k] = course[k]; });
+    if (Array.isArray(c.weeks)) c.weeks = c.weeks.slice();
+    var key = c.weekday + '-' + c.slot;
+    var raw = cells[key] || '';
+    var adopted = null, tier = 0, partialPool = null;
+    // Tier 1a：仓库词条
+    var scored = repoEntries.map(function (e) {
+      var s = scoreCorrectionEntry(e, raw, c);
+      return { entry: e, score: s.score, detail: s };
+    }).sort(function (a, b) { return b.score - a.score; });
+    var best = scored[0] || null;
+    var bestRepoScore = best ? best.score : 0;
+    var floorOk = function (d) {
+      var nameOk = d.nameSim >= 0.35;
+      var strongPair = (d.teacherSim !== null && d.teacherSim >= 0.5) && (d.roomSim !== null && d.roomSim >= 0.75);
+      return nameOk || strongPair;
+    };
+    if (best && best.score >= threshold && floorOk(best.detail)) {
+      // 与最佳只差 margin 以内、且字段不完全相同的词条是“对手”：直接认领会猜错，
+      // 先记下来走共识（只采纳对手们都一致的字段），已知班级则先让 Tier 2 按位置定。
+      var rivals = scored.filter(function (s) {
+        return s !== best && s.score >= best.score - margin && !sameCorrectionFields(best.entry, s.entry);
+      });
+      if (!rivals.length) { adopted = best.entry; tier = 1; }
+      else partialPool = [best.entry].concat(rivals.map(function (s) { return s.entry; }));
+    }
+    // Tier 1b：仓库没有接近的，才看内置常见课名（只纠名字，阈值更高）
+    if (!adopted && !partialPool && bestRepoScore < 0.45) {
+      var cBest = null, cScore = 0;
+      commonEntries.forEach(function (e) {
+        var s = scoreCorrectionEntry(e, raw, c);
+        if (s.score > cScore) { cScore = s.score; cBest = e; }
+      });
+      if (cBest && cScore >= 0.6) { adopted = cBest; tier = 1; }
+    }
+    // Tier 2：已知班级的位置兜底
+    if (!adopted && knownClassId) {
+      var atPos = [];
+      repoEntries.forEach(function (e) {
+        (e.positions || []).forEach(function (p) {
+          if (p.classId === knownClassId && p.weekday === c.weekday && p.slot === c.slot && atPos.indexOf(e) < 0) atPos.push(e);
+        });
+      });
+      if (atPos.length === 1) { adopted = atPos[0]; tier = 2; }
+    }
+    // 字段采纳：整门照抄，或只采纳共识字段（对手们都一致的才动）
+    var applyFields = function (ref, onlyConsensus) {
+      var fields = [];
+      if (ref.name && c.name !== ref.name) { fields.push('name'); c.name = ref.name; }
+      if (ref.teacher && c.teacher !== ref.teacher) { fields.push('teacher'); c.teacher = ref.teacher; }
+      if (ref.room) {
+        var parsedRoom = normRoomCode(c.room);
+        var refShort = normRoomCode(ref.room);
+        var keepParsed = parsedRoom && (parsedRoom === refShort || parsedRoom.indexOf(refShort) === 0 ||
+          normRoomCode(ref.roomFull || '').indexOf(parsedRoom) === 0);
+        if (!keepParsed && parsedRoom !== refShort) { fields.push('room'); c.room = ref.room; }
+      }
+      if (ref.weeks && ref.weeks.length) {
+        var ocrW = extractOcrWeeks(raw);
+        if ((!ocrW || !ocrW.length) && c.weeks && c.weeks.length) ocrW = c.weeks.slice();
+        var weeksOk = !ocrW || !ocrW.length || jaccardWeeks(ocrW, ref.weeks) >= 0.4;
+        if (weeksOk && JSON.stringify(sortedWeeks(c.weeks)) !== JSON.stringify(sortedWeeks(ref.weeks))) {
+          fields.push('weeks');
+          c.weeks = ref.weeks.slice();
+          var label = weeksLabelOf(c.weeks);
+          c.weeksText = label; c.weeksLabel = label;
+        }
+      }
+      return fields;
+    };
+    var fields = [];
+    if (adopted) {
+      var ref = adopted.source === 'common'
+        ? { name: adopted.name }
+        : { name: adopted.name, teacher: adopted.teacher, room: adopted.roomShort || adopted.room, roomFull: adopted.room, weeks: adopted.weeks };
+      fields = applyFields(ref, false);
+    } else if (partialPool) {
+      var first = partialPool[0];
+      var agree = function (get) {
+        var v = get(first);
+        for (var i = 1; i < partialPool.length; i++) if (get(partialPool[i]) !== v) return null;
+        return v;
+      };
+      var agreeName = agree(function (e) { return e.name; });
+      var agreeTeacher = agree(function (e) { return e.teacher || ''; }) || null;
+      var agreeRoom = agree(function (e) { return normRoomCode(e.roomShort || e.room); });
+      var agreeWeeks = agree(function (e) { return JSON.stringify(sortedWeeks(e.weeks)); });
+      fields = applyFields({
+        name: agreeName,
+        teacher: agreeTeacher,
+        room: agreeRoom ? (first.roomShort || first.room) : null,
+        roomFull: first.room,
+        weeks: agreeWeeks ? first.weeks : null
+      }, true);
+    }
+    if (fields.length) corrections.push({ key: key, tier: tier || 1, fields: fields, name: c.name });
+    out.push(c);
+  });
+  return { courses: out, corrections: corrections };
 }
 
 /* ---------- 保存 / 导出 / 本地班级管理 ---------- */
