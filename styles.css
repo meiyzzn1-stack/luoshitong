@@ -1,4 +1,4 @@
-/* 漯食通 v2.6.0 · 移动优先 · Quiet Campus */
+/* 漯食通 v2.6.1 · 移动优先 · Quiet Campus */
 :root {
   --accent: #e86a17;
   --accent-dark: #c85a10;
@@ -330,7 +330,7 @@ textarea {
 .view-title { font-size: 18px; font-weight: 800; margin: 2px 0 10px; }
 
 /* =========================================================
-   v2.6.0 · Quiet Campus
+   v2.6.1 · Quiet Campus
    暖白、墨黑、系统蓝；低噪音层级 + 轻量动效
    ========================================================= */
 :root {
@@ -688,6 +688,34 @@ input:focus, select:focus, textarea:focus { border-color: rgba(0, 113, 227, .5);
 .section-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 21px 3px 10px; }
 .section-title strong { font-size: 13px; font-weight: 680; }
 .section-title span { color: var(--muted); font-size: 9.5px; text-align: right; }
+.day-carousel {
+  display: flex;
+  gap: 14px;
+  margin: 0 -16px;
+  padding: 0 16px 6px;
+  overflow-x: auto;
+  overflow-y: visible;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.day-carousel::-webkit-scrollbar { display: none; }
+.day-page {
+  flex: 0 0 100%;
+  min-width: 0;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+.day-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 3px 9px;
+}
+.day-title { font-size: 19px; font-weight: 710; letter-spacing: -.03em; }
+.day-sub { color: var(--muted); font-size: 9.5px; text-align: right; }
+.day-page .course-timeline { margin: 0; }
 .course-timeline { padding: 5px 16px; border-radius: 24px; background: rgba(255,255,255,.9); border: 1px solid rgba(29,29,31,.055); box-shadow: 0 8px 26px rgba(24,27,33,.04); }
 .class-row {
   display: grid;
