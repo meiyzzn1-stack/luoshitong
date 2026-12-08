@@ -1,4 +1,4 @@
-/* 漯食通 v2.5.4 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
+/* 漯食通 v2.5.5 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -1001,7 +1001,7 @@ var QZXY_VERSION = '6.5.28';
 var QZXY_CONFIG_KEYS = 'module_list,advertise_type,question_list,service_phone_list,banner_list_app,activity_list_app,aliCard_popup_config';
 var CDN_QZXY_MD5 = 'https://cdn.jsdelivr.net/npm/blueimp-md5@2.19.0/js/md5.min.js';
 var CDN_QZXY_MD5_BACKUP = 'https://cdn.bootcdn.net/ajax/libs/blueimp-md5/2.19.0/js/md5.min.js';
-var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.5.4';
+var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.5.5';
 var QZXY_SESSION_KEY = 'luoshitong_qzxy_session';
 var QZXY_DEVICES_KEY = 'luoshitong_qzxy_devices';
 var QZXY_REFRESH_MS = 30000;
@@ -2012,7 +2012,30 @@ var importRows = [];        // 核对列表：{key, name, teacher, room, weekday
 var importImageDataUrl = null;
 var lastOcrDebugData = null;
 var CDN_XLSX = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
-var CDN_TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+/* OCR 识别库加载（v2.5.5）：主库和 Worker 内置在 assets/ 本地优先，
+   失败再回退 Fastly jsDelivr、unpkg；Core 和语言包走镜像重试。
+   起因：手机上 cdn.jsdelivr.net 主脚本直接加载失败，整条识别链就断了。 */
+var TESS_RUNTIME_SOURCES = [
+  {
+    script: 'assets/tesseract.min.js?v=2.5.5',
+    workerPath: 'assets/tesseract-worker.min.js?v=2.5.5'
+  },
+  {
+    script: 'https://fastly.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
+    workerPath: 'https://fastly.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js'
+  },
+  {
+    script: 'https://unpkg.com/tesseract.js@5.1.1/dist/tesseract.min.js',
+    workerPath: 'https://unpkg.com/tesseract.js@5.1.1/dist/worker.min.js'
+  }
+];
+var TESS_CORE_SOURCES = [
+  'https://fastly.jsdelivr.net/npm/tesseract.js-core@5.1.0',
+  'https://unpkg.com/tesseract.js-core@5.1.0',
+  'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.0'
+];
+var TESS_LANG_PATH = 'https://tessdata.projectnaptha.com/4.0.0';
+var activeTessRuntime = null;
 
 var scriptCache = {};
 function loadScript(src) {
@@ -2025,6 +2048,48 @@ function loadScript(src) {
     document.head.appendChild(s);
   });
   return scriptCache[src];
+}
+function loadTesseractRuntime() {
+  if (typeof Tesseract !== 'undefined' && Tesseract.recognize && activeTessRuntime) {
+    return Promise.resolve(activeTessRuntime);
+  }
+  var index = 0;
+  function attempt() {
+    if (index >= TESS_RUNTIME_SOURCES.length) throw new Error('识别库所有线路都加载失败');
+    var runtime = TESS_RUNTIME_SOURCES[index++];
+    return loadScript(runtime.script).then(function () {
+      if (typeof Tesseract === 'undefined' || !Tesseract.recognize) throw new Error('识别库初始化失败');
+      activeTessRuntime = runtime;
+      return runtime;
+    }).catch(function (e) {
+      if (index >= TESS_RUNTIME_SOURCES.length) throw e;
+      return attempt();
+    });
+  }
+  return Promise.resolve().then(attempt);
+}
+function recognizeWithTesseract(dataUrl, status) {
+  return loadTesseractRuntime().then(function (runtime) {
+    var coreIndex = 0;
+    function recognizeAttempt() {
+      if (coreIndex >= TESS_CORE_SOURCES.length) throw new Error('识别引擎下载失败，请换手机流量重试');
+      var corePath = TESS_CORE_SOURCES[coreIndex++];
+      status.textContent = '正在加载识别引擎' + (coreIndex > 1 ? '（备用线路 ' + coreIndex + '）' : '') + '…';
+      return Tesseract.recognize(dataUrl, 'chi_sim+eng', {
+        workerPath: runtime.workerPath,
+        corePath: corePath,
+        langPath: TESS_LANG_PATH,
+        logger: function (m) {
+          if (m.status === 'recognizing text') status.textContent = '正在识别… ' + Math.round((m.progress || 0) * 100) + '%';
+          else if (m.status) status.textContent = '正在加载识别库… ' + m.status;
+        }
+      }).catch(function () {
+        if (coreIndex >= TESS_CORE_SOURCES.length) throw new Error('识别引擎所有线路都加载失败');
+        return recognizeAttempt();
+      });
+    }
+    return recognizeAttempt();
+  });
 }
 
 /* 周次文本解析：'5-19' '5-19周' '5-19单周' '5-19周（单周）' '18-19周（单周）' '19' '每周' '5,7,9' */
@@ -2314,17 +2379,10 @@ function handleImageFile(file) {
     var gridPromise = detectOcrGridFromDataUrl(importImageDataUrl);
     var ocrPrepPromise = prepareOcrImage(importImageDataUrl);
     var ocrScale = 1;
-    loadScript(CDN_TESS).then(function () {
+    ocrPrepPromise.then(function (prep) {
       status.textContent = '正在识别图片（第一次要下载中文语言包，请连 Wi-Fi）…';
-      return ocrPrepPromise.then(function (prep) {
-        ocrScale = prep.scale || 1;
-        return Tesseract.recognize(prep.dataUrl, 'chi_sim+eng', {
-          logger: function (m) {
-            if (m.status === 'recognizing text') status.textContent = '正在识别… ' + Math.round((m.progress || 0) * 100) + '%';
-            else if (m.status) status.textContent = '正在加载识别库… ' + m.status;
-          }
-        });
-      });
+      ocrScale = prep.scale || 1;
+      return recognizeWithTesseract(prep.dataUrl, status);
     }).then(function (res) {
       var data = res.data || {};
       if (ocrScale !== 1) rescaleOcrBoxes(data, ocrScale);
@@ -2432,7 +2490,7 @@ function buildOcrDebugData(data, image, parsed) {
   return {
     format: 'luoshitong-ocr-debug',
     schemaVersion: 1,
-    appVersion: '2.5.4',
+    appVersion: '2.5.5',
     exportedAt: new Date().toISOString(),
     language: 'chi_sim+eng',
     image: {

@@ -1,5 +1,12 @@
 # 漯食通 v1 · 构建记录（2026-12-07）
 
+## v2.5.5 图片导入 OCR 加载改为本地优先＋多镜像重试（2026-12-08）
+
+- **来源**：Codex 交付（其自称 v2.5.4，底座为 v2.5.1＋引导＋全校扩展，不含纠错层和 JSON 导入）。只合并 Tesseract 本地化这一处改动到线上 v2.5.4，升号 v2.5.5；纠错层、JSON 导入、趣智校园二维码兜底全部保留。
+- **根因**：用户 iOS 截图显示 `cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js` 主脚本直接加载失败。旧逻辑只加载这一个 URL，失败后不会尝试其他线路。
+- **改法**：`tesseract.js@5.1.1` 的 `tesseract.min.js`（66.7KB）和 `worker.min.js`（123.7KB）内置到 `assets/`（含 Apache 2.0 许可证）。主库和 Worker 本地优先，失败后回退 Fastly jsDelivr、unpkg；Core 依次尝试 Fastly jsDelivr、unpkg、普通 jsDelivr；`chi_sim+eng` 语言包固定从 Project Naptha 的 `4.0.0` tessdata 目录加载。
+- **兼容**：表格线检测、图片放大、bbox 回缩、解析和纠错层逻辑不变；只替换识别运行时加载和 `Tesseract.recognize` 配置。localStorage 键名不变。
+
 ## v2.5.4 合并 Codex 的扫码修复＋全校引导目录（2026-12-08）
 
 - **版本号撞车**：线上已是助手做的 v2.5.3（OCR 纠错层，GitHub 873a34c），Codex 同时交了一份也叫 v2.5.3 的东西（扫码修复＋引导目录扩展）。Codex 的底子是 v2.5.1＋v2.5.2 引导补丁，**没有纠错层、也没有 JSON 导入**（grep 验证：correctOcrCourses、buildCorrectionDict、parseTimetableJson 等全是 0 命中；它的测试目录里也没有 v251/v252/v253 测试）。所以不能直接拿它的包覆盖，合并以线上 v2.5.3 为底，把 Codex 的改动移植进来，版本号升到 **v2.5.4**。
