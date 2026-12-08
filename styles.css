@@ -418,14 +418,15 @@ code { background: #ededf0; color: #47474c; border-radius: 6px; }
   top: max(12px, env(safe-area-inset-top));
   right: 18px;
   z-index: 80;
-  transition: transform .16s var(--ease);
+  --look-flip: 1;
+  transition: transform .38s cubic-bezier(.2,.8,.2,1);
   touch-action: none;
 }
 .brand-logo {
-  width: 34px;
-  height: 34px;
+  width: 52px;
+  height: 52px;
   margin: 0;
-  border-radius: 12px;
+  border-radius: 16px;
   object-fit: cover;
   background: #fff;
   box-shadow: 0 5px 16px rgba(29, 29, 31, .08);
@@ -433,24 +434,26 @@ code { background: #ededf0; color: #47474c; border-radius: 6px; }
   animation: mascotBlink 5.4s ease-in-out infinite;
 }
 .brand-try {
-  padding: 4px 8px;
+  padding: 5px 10px;
   border: 0;
   border-radius: 999px;
   background: rgba(255, 255, 255, .72);
   color: #7a7a7f;
-  font-size: 8.5px;
+  font-size: 10px;
   font-weight: 600;
 }
 .brand-side:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 14px; }
 .brand-side.dragging .brand-logo { animation: none; }
 .brand-side.poked .brand-logo { animation: mascotPoke .5s cubic-bezier(.2,.8,.2,1); }
 .brand-side.laugh-big .brand-logo { animation: mascotLaughBig 3.6s cubic-bezier(.2,.8,.2,1) both; }
-.brand-side.laugh-real .brand-logo { animation: none; width: 96px; height: 96px; border-radius: 0; object-fit: contain; background: transparent; box-shadow: none; }
+.brand-side.laugh-real .brand-logo { animation: none; width: min(140px, 38vw); height: min(140px, 38vw); border-radius: 0; object-fit: contain; background: transparent; box-shadow: none; }
 .brand-side.laugh-real .brand-try { display: none; }
 .brand-side.lying .brand-logo { animation: none; transform: rotate(90deg) translateY(8px); }
 .brand-side.stand-up .brand-logo { animation: mascotStandUp .42s cubic-bezier(.2,.8,.2,1); }
-.brand-side.size-small .brand-logo { width: 28px; height: 28px; }
-.brand-side.size-large .brand-logo { width: 44px; height: 44px; }
+.brand-side.size-small .brand-logo { width: 40px; height: 40px; }
+.brand-side.size-small.laugh-real .brand-logo { width: min(112px, 34vw); height: min(112px, 34vw); }
+.brand-side.size-large .brand-logo { width: 68px; height: 68px; }
+.brand-side.size-large.laugh-real .brand-logo { width: min(168px, 44vw); height: min(168px, 44vw); }
 .brand-side.mascot-hidden { display: none; }
 .brand-side.fullscreen-hidden { visibility: hidden; }
 .mascot-laugh-burst {
@@ -470,9 +473,9 @@ code { background: #ededf0; color: #47474c; border-radius: 6px; }
   animation: laughBurst 1.4s cubic-bezier(.2,.8,.2,1) both;
 }
 @keyframes mascotBlink {
-  0%, 91%, 100% { transform: scaleY(1); }
-  93% { transform: scaleY(.86); }
-  96% { transform: scaleY(1); }
+  0%, 91%, 100% { transform: scaleX(var(--look-flip, 1)) scaleY(1); }
+  93% { transform: scaleX(var(--look-flip, 1)) scaleY(.86); }
+  96% { transform: scaleX(var(--look-flip, 1)) scaleY(1); }
 }
 @keyframes mascotPoke {
   0% { transform: scale(1); }
@@ -532,13 +535,13 @@ code { background: #ededf0; color: #47474c; border-radius: 6px; }
   top: max(12px, env(safe-area-inset-top));
   right: 18px;
   z-index: 90;
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 14px;
   background: #fff;
   color: var(--text);
-  font-size: 18px;
+  font-size: 22px;
   cursor: pointer;
   box-shadow: 0 5px 16px rgba(29,29,31,.08);
 }
@@ -921,7 +924,7 @@ input:focus, select:focus, textarea:focus { border-color: rgba(0, 113, 227, .5);
 
 .power-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .power-heading h2 { margin: 5px 0 0; color: #66666b; font-size: 12px; font-weight: 560; }
-.manual-pill { padding: 5px 9px; border-radius: 999px; background: #f0f0f2; color: #77777c; font-size: 8.5px; font-weight: 600; }
+.manual-pill { padding: 5px 9px; border-radius: 999px; background: #f0f0f2; color: #77777c; font-size: 10px; font-weight: 600; }
 .power-number { display: flex; align-items: baseline; gap: 8px; margin-top: 7px; }
 .power-number strong { font-size: 60px; line-height: 1; font-weight: 620; letter-spacing: -.07em; }
 .power-number.empty strong { font-size: 40px; letter-spacing: -.05em; }
@@ -929,7 +932,7 @@ input:focus, select:focus, textarea:focus { border-color: rgba(0, 113, 227, .5);
 .power-updated { margin-top: 9px; color: var(--muted); font-size: 9.5px; }
 .power-meter { height: 6px; margin-top: 19px; overflow: hidden; border-radius: 999px; background: #e8e8eb; }
 .power-meter i { display: block; width: 72%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #48a0f0, #006fd9); transition: width .5s var(--ease); }
-.power-meter-note { display: flex; justify-content: space-between; gap: 12px; margin-top: 7px; color: #9a9a9f; font-size: 8.5px; }
+.power-meter-note { display: flex; justify-content: space-between; gap: 12px; margin-top: 7px; color: #9a9a9f; font-size: 10px; }
 .power-mode { margin: 20px 0 16px; padding: 17px; border: 0; background: #1c1d20; }
 .platform-card { position: relative; overflow: hidden; border-radius: 24px; color: #fff; box-shadow: 0 16px 38px rgba(19,21,25,.18); }
 .platform-card::after {
@@ -951,7 +954,7 @@ input:focus, select:focus, textarea:focus { border-color: rgba(0, 113, 227, .5);
 .power-mode .btn-row { position: relative; z-index: 1; }
 .power-mode .btn { min-height: 34px; padding: 7px 12px; background: #fff; color: #202124; font-size: 9.5px; box-shadow: none; }
 .power-mode .btn-primary { background: #fff; color: #202124; }
-.power-mode .hint { position: relative; z-index: 1; margin-top: 10px; color: rgba(255,255,255,.4); font-size: 8.5px; }
+.power-mode .hint { position: relative; z-index: 1; margin-top: 10px; color: rgba(255,255,255,.4); font-size: 10px; }
 .power-update { display: flex; align-items: flex-end; gap: 9px; }
 .power-update label { flex: 1; margin-bottom: 0; }
 .power-update .btn { min-height: 44px; margin-bottom: 0; }
@@ -965,7 +968,7 @@ input:focus, select:focus, textarea:focus { border-color: rgba(0, 113, 227, .5);
 .log-row span { display: flex; flex-direction: column; gap: 2px; }
 .log-row b { color: var(--text); font-size: 10.5px; font-weight: 620; }
 .log-row small { color: var(--muted); font-size: 8px; }
-.log-row .btn { min-height: 28px; padding: 4px 9px; font-size: 8.5px; }
+.log-row .btn { min-height: 28px; padding: 4px 9px; font-size: 10px; }
 .power-add-form { margin-top: 10px; }
 .power-add-form input { background: #fafafd; }
 .warn { padding: 10px 12px; border: 0; border-radius: 14px; background: #fff0f0; color: var(--danger); font-size: 10px; }

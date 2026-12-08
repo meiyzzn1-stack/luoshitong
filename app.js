@@ -1,4 +1,4 @@
-/* 漯食通 v2.6.7 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
+/* 漯食通 v2.6.8 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -1165,7 +1165,7 @@ var QZXY_VERSION = '6.5.28';
 var QZXY_CONFIG_KEYS = 'module_list,advertise_type,question_list,service_phone_list,banner_list_app,activity_list_app,aliCard_popup_config';
 var CDN_QZXY_MD5 = 'https://cdn.jsdelivr.net/npm/blueimp-md5@2.19.0/js/md5.min.js';
 var CDN_QZXY_MD5_BACKUP = 'https://cdn.bootcdn.net/ajax/libs/blueimp-md5/2.19.0/js/md5.min.js';
-var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.6.7';
+var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.6.8';
 var QZXY_SESSION_KEY = 'luoshitong_qzxy_session';
 var QZXY_DEVICES_KEY = 'luoshitong_qzxy_devices';
 var QZXY_REFRESH_MS = 30000;
@@ -1922,14 +1922,16 @@ var mascotDrag = null;
 var mascotSettings = null;
 var mascotMenu = null;
 var MASCOT_IDLE_SRC = 'assets/naiwa.webp';
-var MASCOT_LAUGH_SRC = 'assets/naiwa-laugh.webp?v=2.6.7';
-var MASCOT_LAUGH_AUDIO_SRC = 'assets/naiwa-laugh.mp3?v=2.6.7';
+var MASCOT_LAUGH_SRC = 'assets/naiwa-laugh.webp?v=2.6.8';
+var MASCOT_LAUGH_AUDIO_SRC = 'assets/naiwa-laugh.mp3?v=2.6.8';
 var MASCOT_LAUGH_MS = 17000;
 var mascotLaughing = false;
 var mascotLaughLoading = false;
 var mascotLaughAudioEl = null;
 var mascotLaughTimer = null;
 var mascotLaughImgReady = false;
+var mascotLookTimer = null;
+var mascotLookHold = false;
 function mascotSide() { return $('#brand-side'); }
 function readMascotSettings() {
   try {
@@ -2135,12 +2137,33 @@ function mascotHandleTap() {
     switchView('author');
   }, 340);
 }
-function mascotTrackEyes(x, y) {
+function mascotLookAt(x, y, strong) {
   var side = mascotSide();
   if (!side || mascotDrag || mascotLaughing || side.classList.contains('lying') || mascotSettings.hidden) return;
   var r = side.getBoundingClientRect();
-  var ang = Math.max(-10, Math.min(10, (x - (r.left + r.width / 2)) / 12));
-  side.style.transform = 'rotate(' + ang.toFixed(1) + 'deg)';
+  var dx = x - (r.left + r.width / 2);
+  var dy = y - (r.top + r.height / 2);
+  var lean = strong ? 9 : 5;
+  var tx = Math.max(-lean, Math.min(lean, dx / 16));
+  var ty = Math.max(-7, Math.min(7, dy / 22));
+  var ang = Math.max(-14, Math.min(14, dx / 13));
+  side.style.transform = 'translate(' + tx.toFixed(1) + 'px,' + ty.toFixed(1) + 'px) rotate(' + ang.toFixed(1) + 'deg)';
+  if (strong) {
+    // 指针在左侧时翻转朝向，眼睛明确看向点击处
+    side.style.setProperty('--look-flip', dx < -24 ? -1 : 1);
+    mascotLookHold = true;
+    if (mascotLookTimer) clearTimeout(mascotLookTimer);
+    mascotLookTimer = setTimeout(function () {
+      mascotLookHold = false;
+      mascotLookTimer = null;
+      var s = mascotSide();
+      if (s && !mascotDrag) { s.style.transform = ''; s.style.setProperty('--look-flip', 1); }
+    }, 1400);
+  }
+}
+function mascotTrackEyes(x, y) {
+  if (mascotLookHold) return; // 点击朝向停留期间不被移动覆盖
+  mascotLookAt(x, y, false);
 }
 function mascotDragStart(e) {
   if (e.button && e.button !== 0) return;
@@ -2150,6 +2173,7 @@ function mascotDragStart(e) {
   var r = side.getBoundingClientRect();
   mascotDrag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, left: r.left, top: r.top, moved: false };
   if (side.setPointerCapture) { try { side.setPointerCapture(e.pointerId); } catch (err) {} }
+  side.style.transform = ''; side.style.setProperty('--look-flip', 1); mascotLookHold = false;
   side.classList.add('dragging');
 }
 function mascotDragMove(e) {
@@ -2157,9 +2181,9 @@ function mascotDragMove(e) {
   var dx = e.clientX - mascotDrag.startX;
   var dy = e.clientY - mascotDrag.startY;
   if (Math.abs(dx) > 8 || Math.abs(dy) > 8) mascotDrag.moved = true;
-  var left = Math.max(4, Math.min(window.innerWidth - 48, mascotDrag.left + dx));
-  var top = Math.max(4, Math.min(window.innerHeight - 48, mascotDrag.top + dy));
   var side = mascotSide();
+  var left = Math.max(4, Math.min(window.innerWidth - side.offsetWidth - 4, mascotDrag.left + dx));
+  var top = Math.max(4, Math.min(window.innerHeight - side.offsetHeight - 4, mascotDrag.top + dy));
   side.classList.add('floating');
   side.style.left = left + 'px';
   side.style.top = top + 'px';
@@ -2267,6 +2291,10 @@ function bindEvents() {
   });
   mascot.addEventListener('contextmenu', mascotOpenMenu);
   $('#mascot-reveal').addEventListener('click', mascotReveal);
+  document.addEventListener('pointerdown', function (e) {
+    if (e.target.closest && e.target.closest('.mascot-menu')) return;
+    mascotLookAt(e.clientX, e.clientY, true);
+  });
   document.addEventListener('pointermove', function (e) {
     if (mascotDrag) mascotDragMove(e);
     else mascotTrackEyes(e.clientX, e.clientY);
@@ -2528,8 +2556,8 @@ var CDN_XLSX = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
    起因：手机上 cdn.jsdelivr.net 主脚本直接加载失败，整条识别链就断了。 */
 var TESS_RUNTIME_SOURCES = [
   {
-    script: 'assets/tesseract.min.js?v=2.6.7',
-    workerPath: 'assets/tesseract-worker.min.js?v=2.6.7'
+    script: 'assets/tesseract.min.js?v=2.6.8',
+    workerPath: 'assets/tesseract-worker.min.js?v=2.6.8'
   },
   {
     script: 'https://fastly.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
@@ -3027,7 +3055,7 @@ function buildOcrDebugData(data, image, parsed) {
   return {
     format: 'luoshitong-ocr-debug',
     schemaVersion: 1,
-    appVersion: '2.6.7',
+    appVersion: '2.6.8',
     exportedAt: new Date().toISOString(),
     language: 'chi_sim+eng',
     image: {
