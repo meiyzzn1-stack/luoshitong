@@ -1,9 +1,10 @@
-/* 漯食通 v2.5.1 · 纯前端，无后端，数据只存 localStorage；多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
+/* 漯食通 v2.5.2 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
 var LS_CLASS_KEY = 'luoshitong_class';
 var LS_LOCAL_CLASSES_KEY = 'luoshitong_local_classes';
+var LS_ONBOARDING_KEY = 'luoshitong_onboarding_v1';
 var TT = null;          // 当前选中班级的课表数据
 var DB = null;
 var viewWeek = null;    // 课表当前查看的周次
@@ -122,6 +123,161 @@ function findClass(id) {
   CLASSES.forEach(function (c) { if (c.id === id) found = { kind: 'repo', entry: c }; });
   LOCAL_CLASSES.forEach(function (c) { if (c.id === id) found = { kind: 'local', entry: c }; });
   return found;
+}
+/* ---------- 新用户引导：学院 → 专业 → 班级 ---------- */
+var onboardingState = { step: 1, college: '', major: '', classId: '' };
+
+function onboardingClassMeta(cls) {
+  var meta = (cls && cls.data && cls.data.meta) || {};
+  return {
+    id: cls.id,
+    name: cls.name || meta.className || cls.id,
+    college: cls.college || meta.college || '其他学院',
+    major: cls.major || meta.major || '其他专业',
+    grade: cls.grade || meta.grade || ''
+  };
+}
+function onboardingEntries() {
+  var out = [];
+  CLASSES.forEach(function (c) { out.push(onboardingClassMeta(c)); });
+  LOCAL_CLASSES.forEach(function (c) { out.push(onboardingClassMeta(c)); });
+  return out.filter(function (c) { return c.id && c.name; });
+}
+function uniqueOnboardingValues(list) {
+  var seen = {}, out = [];
+  list.forEach(function (v) {
+    v = String(v || '').trim();
+    if (v && !seen[v]) { seen[v] = true; out.push(v); }
+  });
+  return out;
+}
+function onboardingColleges() {
+  return uniqueOnboardingValues(onboardingEntries().map(function (c) { return c.college; }));
+}
+function onboardingMajorsFor(college) {
+  return uniqueOnboardingValues(onboardingEntries().filter(function (c) {
+    return c.college === college;
+  }).map(function (c) { return c.major; }));
+}
+function onboardingClassesFor(college, major) {
+  return onboardingEntries().filter(function (c) {
+    return c.college === college && c.major === major;
+  });
+}
+function readOnboardingRecord() {
+  try {
+    var raw = localStorage.getItem(LS_ONBOARDING_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) { return null; }
+}
+function saveOnboardingRecord(record) {
+  try { localStorage.setItem(LS_ONBOARDING_KEY, JSON.stringify(record)); } catch (e) { /* 忽略 */ }
+}
+function onboardingSelection() {
+  if (onboardingState.step === 1) return onboardingState.college;
+  if (onboardingState.step === 2) return onboardingState.major;
+  return onboardingState.classId;
+}
+function setOnboardingStep(step) {
+  onboardingState.step = Math.max(1, Math.min(3, step));
+  if (step < 3) onboardingState.classId = '';
+  if (step < 2) onboardingState.major = '';
+  renderOnboarding();
+}
+function onboardingChosenClass() {
+  var found = null;
+  onboardingEntries().forEach(function (c) { if (c.id === onboardingState.classId) found = c; });
+  return found;
+}
+function renderOnboarding() {
+  var overlay = $('#onboarding');
+  if (!overlay || overlay.hidden) return;
+  var step = onboardingState.step;
+  $('#onboarding-progress').textContent = '第 ' + step + ' / 3 步';
+  $('#onboarding-desc').textContent = step === 1
+    ? '先选你的学院，后面只会显示对应专业。'
+    : step === 2
+      ? (onboardingState.college + ' · 选择专业')
+      : (onboardingState.college + ' · ' + onboardingState.major + ' · 选择班级');
+  var options = $('#onboarding-options');
+  var html = '';
+  if (step === 1) {
+    onboardingColleges().forEach(function (college) {
+      var count = onboardingEntries().filter(function (c) { return c.college === college; }).length;
+      html += '<button class="onboarding-option' + (onboardingState.college === college ? ' selected' : '') +
+        '" type="button" data-onb-college="' + esc(college) + '"><strong>' + esc(college) +
+        '</strong><small>' + count + ' 个可用班级</small></button>';
+    });
+  } else if (step === 2) {
+    onboardingMajorsFor(onboardingState.college).forEach(function (major) {
+      var count = onboardingClassesFor(onboardingState.college, major).length;
+      html += '<button class="onboarding-option' + (onboardingState.major === major ? ' selected' : '') +
+        '" type="button" data-onb-major="' + esc(major) + '"><strong>' + esc(major) +
+        '</strong><small>' + count + ' 个班级</small></button>';
+    });
+  } else {
+    onboardingClassesFor(onboardingState.college, onboardingState.major).forEach(function (cls) {
+      html += '<button class="onboarding-option' + (onboardingState.classId === cls.id ? ' selected' : '') +
+        '" type="button" data-onb-class="' + esc(cls.id) + '"><strong>' + esc(cls.name) +
+        '</strong><small>' + esc(cls.grade || '') + '</small></button>';
+    });
+  }
+  options.innerHTML = html || '<div class="empty">暂时没有匹配的班级，可以先跳过，稍后手动导入课表。</div>';
+  $('#onboarding-back').disabled = step === 1;
+  var next = $('#onboarding-next');
+  next.textContent = step === 3 ? '进入漯食通' : '下一步';
+  next.disabled = !onboardingSelection();
+}
+function showOnboarding() {
+  var overlay = $('#onboarding');
+  if (!overlay) return;
+  overlay.hidden = false;
+  renderOnboarding();
+}
+function dismissOnboarding(skipped) {
+  var chosen = onboardingChosenClass();
+  saveOnboardingRecord({
+    completed: true,
+    skipped: !!skipped,
+    college: skipped ? '' : onboardingState.college,
+    major: skipped ? '' : onboardingState.major,
+    classId: skipped ? '' : onboardingState.classId,
+    updatedAt: new Date().toISOString()
+  });
+  var overlay = $('#onboarding');
+  if (overlay) overlay.hidden = true;
+  if (skipped || !chosen) {
+    renderToday();
+    return;
+  }
+  loadClass(chosen.id).then(function () {
+    switchView('schedule');
+  }).catch(function () {
+    renderAll();
+    alert('班级课表加载失败，可以稍后从顶部班级下拉重新选择。');
+  });
+}
+function onboardingNext() {
+  if (!onboardingSelection()) return;
+  if (onboardingState.step < 3) {
+    setOnboardingStep(onboardingState.step + 1);
+    return;
+  }
+  dismissOnboarding(false);
+}
+function onboardingExistingUser(savedClassId) {
+  var prior = readOnboardingRecord();
+  if (prior && prior.completed) return;
+  var cls = onboardingEntries().filter(function (c) { return c.id === savedClassId; })[0];
+  saveOnboardingRecord({
+    completed: true,
+    skipped: false,
+    college: cls ? cls.college : '',
+    major: cls ? cls.major : '',
+    classId: savedClassId,
+    existingUser: true,
+    updatedAt: new Date().toISOString()
+  });
 }
 function renderClassSelect() {
   var sel = $('#class-select');
@@ -1469,6 +1625,25 @@ function buildFeedbackMailto() {
 }
 
 function bindEvents() {
+  $('#onboarding-skip').addEventListener('click', function () { dismissOnboarding(true); });
+  $('#onboarding-back').addEventListener('click', function () { setOnboardingStep(onboardingState.step - 1); });
+  $('#onboarding-next').addEventListener('click', onboardingNext);
+  $('#onboarding-options').addEventListener('click', function (e) {
+    var option = e.target.closest ? e.target.closest('.onboarding-option') : null;
+    if (!option) return;
+    if (option.hasAttribute('data-onb-college')) {
+      onboardingState.college = option.getAttribute('data-onb-college');
+      onboardingState.major = '';
+      onboardingState.classId = '';
+    } else if (option.hasAttribute('data-onb-major')) {
+      onboardingState.major = option.getAttribute('data-onb-major');
+      onboardingState.classId = '';
+    } else if (option.hasAttribute('data-onb-class')) {
+      onboardingState.classId = option.getAttribute('data-onb-class');
+    }
+    renderOnboarding();
+  });
+
   $$('#tabbar button').forEach(function (b) {
     b.addEventListener('click', function () { switchView(b.getAttribute('data-view')); });
   });
@@ -1703,6 +1878,12 @@ function bindEvents() {
   });
   $('#import-save').addEventListener('click', saveImportedClass);
   $('#import-export').addEventListener('click', exportImportedJSON);
+  $('#import-json').addEventListener('click', function () { $('#import-json-file').click(); });
+  $('#import-json-file').addEventListener('change', function (e) {
+    var f = e.target.files && e.target.files[0];
+    if (f) importTimetableJsonFile(f);
+    e.target.value = '';
+  });
   $('#local-class-list').addEventListener('click', function (e) {
     var viewBtn = e.target.closest ? e.target.closest('[data-local-view]') : null;
     if (viewBtn) { loadClass(viewBtn.getAttribute('data-local-view')); return; }
@@ -2073,7 +2254,7 @@ function buildOcrDebugData(data, image, parsed) {
   return {
     format: 'luoshitong-ocr-debug',
     schemaVersion: 1,
-    appVersion: '2.5.1',
+    appVersion: '2.5.2',
     exportedAt: new Date().toISOString(),
     language: 'chi_sim+eng',
     image: {
@@ -3272,6 +3453,57 @@ function exportImportedJSON() {
   a.click();
   setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
 }
+
+/* ---------- 从 JSON 文件导入核对列表（v2.5.2） ---------- */
+// 接受本站「导出 JSON」的格式 {meta, periods, courses}，也接受裸 courses 数组。
+// 返回 {className, rows, skipped}；没有可用课程返回 null。
+function parseTimetableJson(data) {
+  var list = null, className = '';
+  if (Array.isArray(data)) list = data;
+  else if (data && Array.isArray(data.courses)) {
+    list = data.courses;
+    if (data.meta && data.meta.className) className = String(data.meta.className).trim();
+  }
+  if (!list) return null;
+  var rows = [], skipped = 0;
+  list.forEach(function (c) {
+    if (!c || typeof c !== 'object') { skipped++; return; }
+    var row = makeImportRow({
+      name: c.name, teacher: c.teacher, room: c.room,
+      weekday: c.weekday, slot: c.slot,
+      weeksText: c.weeksText || c.weeksLabel || ''
+    });
+    // JSON 自带的 weeks 数组最权威（单双周已展开），有就直接用，不再重解析
+    if (Array.isArray(c.weeks) && c.weeks.length) {
+      var ws = c.weeks.map(Number).filter(function (w) { return isFinite(w) && w >= 1 && w <= 30; });
+      ws.sort(function (a, b) { return a - b; });
+      if (ws.length) {
+        row.weeks = ws;
+        if (c.weeksLabel) { row.weeksLabel = String(c.weeksLabel).trim(); row.weeksText = row.weeksLabel; }
+      }
+    }
+    if (!row.name || !row.weeks || !row.weeks.length) { skipped++; return; }
+    rows.push(row);
+  });
+  if (!rows.length) return null;
+  return { className: className, rows: rows, skipped: skipped };
+}
+function importTimetableJsonFile(file) {
+  var reader = new FileReader();
+  reader.onload = function () {
+    var parsed = null;
+    try { parsed = parseTimetableJson(JSON.parse(reader.result)); } catch (e) { parsed = null; }
+    if (!parsed) { alert('这个 JSON 里没有可导入的课表（需要 courses 列表）'); return; }
+    var msg = '将载入 ' + parsed.rows.length + ' 门课' + (parsed.skipped ? '（跳过 ' + parsed.skipped + ' 行）' : '') + '。';
+    if (importRows.length && !confirm('当前核对列表有 ' + importRows.length + ' 门课，导入会先清空它。' + msg + '继续吗？')) return;
+    importRows = parsed.rows;
+    var nameInput = $('#import-class-name');
+    if (nameInput && !nameInput.value.trim() && parsed.className) nameInput.value = parsed.className;
+    renderReviewList();
+    alert(msg + '核对无误后点「保存这个班的课表」。');
+  };
+  reader.readAsText(file);
+}
 function renderLocalClassList() {
   var list = $('#local-class-list');
   if (!LOCAL_CLASSES.length) {
@@ -3335,6 +3567,7 @@ function init() {
       try { saved = localStorage.getItem(LS_CLASS_KEY); } catch (e) { /* 忽略 */ }
       if (saved && findClass(saved)) {
         // 老用户：直接进已保存的班
+        onboardingExistingUser(saved);
         return loadClass(saved).catch(function () {
           renderAll(); // classLoadFailed 已置位，今日 / 课表显示加载失败提示
         });
@@ -3344,6 +3577,8 @@ function init() {
       if (sub) sub.textContent = '漯河食品工程职业大学';
       fillCourseSelects();
       renderAll();
+      var onboardingRecord = readOnboardingRecord();
+      if (!onboardingRecord || !onboardingRecord.completed) showOnboarding();
     });
 }
 document.addEventListener('DOMContentLoaded', init);

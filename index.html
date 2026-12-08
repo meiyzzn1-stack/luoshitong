@@ -6,7 +6,7 @@
 <meta name="description" content="漯食通：漯河食品工程职业大学校园助手——课表、作业、成绩、快递、电费洗衣，一站搞定。开源、无广告、数据只存在你手机里。">
 <title>漯食通 · 漯河食品工程职业大学</title>
 <link rel="icon" type="image/webp" href="assets/naiwa.webp">
-<link rel="stylesheet" href="styles.css?v=2.5.1">
+<link rel="stylesheet" href="styles.css?v=2.5.2">
 </head>
 <body>
 <header class="app-header">
@@ -24,6 +24,20 @@
     <select id="class-select"><option value="">请选择班级</option></select>
   </div>
 </header>
+
+<div id="onboarding" class="onboarding-overlay" hidden>
+  <div class="onboarding-card" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
+    <button class="btn btn-small onboarding-skip" id="onboarding-skip" type="button">跳过引导</button>
+    <div class="onboarding-progress" id="onboarding-progress"></div>
+    <h2 id="onboarding-title">👋 欢迎来到漯食通</h2>
+    <p class="muted" id="onboarding-desc"></p>
+    <div id="onboarding-options" class="onboarding-options"></div>
+    <div class="onboarding-actions">
+      <button class="btn" id="onboarding-back" type="button">上一步</button>
+      <button class="btn btn-primary" id="onboarding-next" type="button">下一步</button>
+    </div>
+  </div>
+</div>
 
 <main>
   <!-- 今日 -->
@@ -191,7 +205,7 @@
           <div class="muted">漯食通是咱学校学生自做的开源校园助手，一个页面搞定课表、作业、成绩、快递、电费洗衣。</div>
         </div>
       </div>
-      <p class="muted">版本 v2.5.1 · 开源协议 MIT · <a href="https://github.com/meiyzzn1-stack/luoshitong" target="_blank" rel="noopener">GitHub 仓库</a></p>
+      <p class="muted">版本 v2.5.2 · 开源协议 MIT · <a href="https://github.com/meiyzzn1-stack/luoshitong" target="_blank" rel="noopener">GitHub 仓库</a></p>
     </div>
     <div class="card hub-card" data-goto="feedback">
       <h2>💬 建议反馈</h2>
@@ -363,6 +377,8 @@
       <div class="btn-row" style="margin-top:10px">
         <button class="btn btn-primary" id="import-save" type="button">保存这个班的课表</button>
         <button class="btn" id="import-export" type="button">导出 JSON</button>
+        <button class="btn" id="import-json" type="button">导入 JSON</button>
+        <input type="file" id="import-json-file" accept="application/json,.json" hidden>
       </div>
       <div id="import-unparsed"></div>
     </div>
@@ -457,6 +473,6 @@
 </nav>
 
 <div id="modal-root"></div>
-<script src="app.js?v=2.5.1"></script>
+<script src="app.js?v=2.5.2"></script>
 </body>
 </html>
