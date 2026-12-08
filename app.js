@@ -1,4 +1,4 @@
-/* 漯食通 v2.6.2 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
+/* 漯食通 v2.6.3 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -486,15 +486,6 @@ function renderToday() {
     heroNextName = next.c.name;
     heroNextMeta = next.p.start + ' 开始 · ' + (toMin(next.p.start) - nowMin) + ' 分钟后';
   }
-  var overviewHtml =
-    '<section class="today-overview">' +
-    '<div class="overview-top"><span>今日概览</span><span>第 ' + week + ' 周</span></div>' +
-    '<div class="overview-number"><strong>' + todayCourses.length + '</strong><span>节课</span></div>' +
-    '<div class="overview-line"></div>' +
-    '<div class="overview-next"><div><small>' + heroNextLabel + '</small><strong>' + esc(heroNextName) + '</strong></div>' +
-    '<span>' + esc(heroNextMeta) + '</span></div>' +
-    '</section>';
-
   var pending = DB.homework.filter(function (h) { return !h.done; }).length;
   var dayOffsets = [-1, 0, 1, 2, 3, 4, 5, 6];
   function dayCourses(offset) {
@@ -529,11 +520,39 @@ function renderToday() {
     if (offset === 1) return '明天';
     return '周' + '日一二三四五六'[date.getDay()];
   }
+  function dayOverview(offset, day) {
+    var label, nextLabel, nextName, nextMeta;
+    if (offset === 0) {
+      label = '今日概览';
+      nextLabel = heroNextLabel;
+      nextName = heroNextName;
+      nextMeta = heroNextMeta;
+    } else {
+      label = offset === -1 ? '昨日概览' : (offset === 1 ? '明日概览' : '周' + '日一二三四五六'[day.date.getDay()] + '概览');
+      if (day.list.length) {
+        var first = day.list[0];
+        nextLabel = '第一节课';
+        nextName = first.c.name;
+        nextMeta = first.p.start + ' · ' + esc(first.c.roomShort || first.c.room || '') + (first.c.teacher ? ' · ' + esc(first.c.teacher) : '');
+      } else {
+        nextLabel = '当天安排';
+        nextName = '这一天没有课';
+        nextMeta = offset < 0 ? '已经过去啦' : '可以提前安排其他事';
+      }
+    }
+    return '<section class="today-overview">' +
+      '<div class="overview-top"><span>' + label + '</span><span>第 ' + weekOf(day.date) + ' 周</span></div>' +
+      '<div class="overview-number"><strong>' + day.list.length + '</strong><span>节课</span></div>' +
+      '<div class="overview-line"></div>' +
+      '<div class="overview-next"><div><small>' + nextLabel + '</small><strong>' + esc(nextName) + '</strong></div>' +
+      '<span>' + nextMeta + '</span></div>' +
+      '</section>';
+  }
   var pagesHtml = dayOffsets.map(function (offset) {
     var day = dayCourses(offset);
     var title = dayTitle(offset, day.date);
     return '<section class="day-page' + (offset === 0 ? ' today' : '') + '">' +
-      (offset === 0 ? overviewHtml : '') +
+      dayOverview(offset, day) +
       '<div class="day-head"><div class="day-title">' + title + '</div>' +
       '<div class="day-sub">' + fmtDate(day.date) + ' · 第 ' + weekOf(day.date) + ' 周</div></div>' +
       '<div class="course-timeline">' + dayRows(day.list, offset, day.date) + '</div>' +
@@ -554,7 +573,10 @@ function renderToday() {
   if (homeworkBtn) homeworkBtn.addEventListener('click', function () { switchView('homework'); });
   var carousel = el.querySelector('.day-carousel');
   var todayPage = el.querySelector('.day-page.today');
-  if (carousel && todayPage) carousel.scrollLeft = todayPage.offsetLeft;
+  if (carousel && todayPage) {
+    var center = todayPage.offsetLeft - (carousel.clientWidth - todayPage.offsetWidth) / 2;
+    carousel.scrollLeft = Math.max(0, center);
+  }
 }
 
 /* ---------- 课表 ---------- */
@@ -1143,7 +1165,7 @@ var QZXY_VERSION = '6.5.28';
 var QZXY_CONFIG_KEYS = 'module_list,advertise_type,question_list,service_phone_list,banner_list_app,activity_list_app,aliCard_popup_config';
 var CDN_QZXY_MD5 = 'https://cdn.jsdelivr.net/npm/blueimp-md5@2.19.0/js/md5.min.js';
 var CDN_QZXY_MD5_BACKUP = 'https://cdn.bootcdn.net/ajax/libs/blueimp-md5/2.19.0/js/md5.min.js';
-var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.6.2';
+var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.6.3';
 var QZXY_SESSION_KEY = 'luoshitong_qzxy_session';
 var QZXY_DEVICES_KEY = 'luoshitong_qzxy_devices';
 var QZXY_REFRESH_MS = 30000;
@@ -2168,8 +2190,8 @@ var CDN_XLSX = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
    起因：手机上 cdn.jsdelivr.net 主脚本直接加载失败，整条识别链就断了。 */
 var TESS_RUNTIME_SOURCES = [
   {
-    script: 'assets/tesseract.min.js?v=2.6.2',
-    workerPath: 'assets/tesseract-worker.min.js?v=2.6.2'
+    script: 'assets/tesseract.min.js?v=2.6.3',
+    workerPath: 'assets/tesseract-worker.min.js?v=2.6.3'
   },
   {
     script: 'https://fastly.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
@@ -2667,7 +2689,7 @@ function buildOcrDebugData(data, image, parsed) {
   return {
     format: 'luoshitong-ocr-debug',
     schemaVersion: 1,
-    appVersion: '2.6.2',
+    appVersion: '2.6.3',
     exportedAt: new Date().toISOString(),
     language: 'chi_sim+eng',
     image: {
