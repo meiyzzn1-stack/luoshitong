@@ -1,4 +1,4 @@
-/* 漯食通 v2.6.6 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
+/* 漯食通 v2.6.7 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -1165,7 +1165,7 @@ var QZXY_VERSION = '6.5.28';
 var QZXY_CONFIG_KEYS = 'module_list,advertise_type,question_list,service_phone_list,banner_list_app,activity_list_app,aliCard_popup_config';
 var CDN_QZXY_MD5 = 'https://cdn.jsdelivr.net/npm/blueimp-md5@2.19.0/js/md5.min.js';
 var CDN_QZXY_MD5_BACKUP = 'https://cdn.bootcdn.net/ajax/libs/blueimp-md5/2.19.0/js/md5.min.js';
-var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.6.6';
+var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.6.7';
 var QZXY_SESSION_KEY = 'luoshitong_qzxy_session';
 var QZXY_DEVICES_KEY = 'luoshitong_qzxy_devices';
 var QZXY_REFRESH_MS = 30000;
@@ -1921,6 +1921,15 @@ var mascotLastTapAt = 0;
 var mascotDrag = null;
 var mascotSettings = null;
 var mascotMenu = null;
+var MASCOT_IDLE_SRC = 'assets/naiwa.webp';
+var MASCOT_LAUGH_SRC = 'assets/naiwa-laugh.webp?v=2.6.7';
+var MASCOT_LAUGH_AUDIO_SRC = 'assets/naiwa-laugh.mp3?v=2.6.7';
+var MASCOT_LAUGH_MS = 17000;
+var mascotLaughing = false;
+var mascotLaughLoading = false;
+var mascotLaughAudioEl = null;
+var mascotLaughTimer = null;
+var mascotLaughImgReady = false;
 function mascotSide() { return $('#brand-side'); }
 function readMascotSettings() {
   try {
@@ -2012,28 +2021,95 @@ function mascotStand() {
   saveMascotSettings();
   setTimeout(function () { side.classList.remove('stand-up'); }, 420);
 }
+function mascotLaughImg() {
+  var side = mascotSide();
+  return side ? side.querySelector('.brand-logo') : null;
+}
+function mascotRestoreIdle() {
+  var side = mascotSide();
+  var img = mascotLaughImg();
+  if (side) side.classList.remove('laugh-real', 'laugh-big');
+  if (img && img.getAttribute('src') !== MASCOT_IDLE_SRC) img.src = MASCOT_IDLE_SRC;
+}
+function mascotFinishLaugh() {
+  if (mascotLaughTimer) { clearTimeout(mascotLaughTimer); mascotLaughTimer = null; }
+  mascotLaughing = false;
+  mascotLaughLoading = false;
+  if (mascotLaughAudioEl) { try { mascotLaughAudioEl.pause(); mascotLaughAudioEl.currentTime = 0; } catch (e) {} }
+  mascotRestoreIdle();
+  var side = mascotSide();
+  if (side && !mascotSettings.hidden) {
+    side.classList.add('lying');
+    mascotSettings.lying = true;
+    saveMascotSettings();
+  }
+}
+function mascotStartLaugh() {
+  var side = mascotSide();
+  var img = mascotLaughImg();
+  if (!side || !img) return;
+  mascotLaughLoading = false;
+  mascotLaughing = true;
+  side.classList.remove('lying', 'poked', 'stand-up');
+  side.classList.add('laugh-real');
+  img.src = MASCOT_LAUGH_SRC;
+  mascotBurst('😂 哈哈哈哈');
+  if (mascotSettings.sound !== false) {
+    try {
+      if (!mascotLaughAudioEl) {
+        mascotLaughAudioEl = new Audio(MASCOT_LAUGH_AUDIO_SRC);
+        mascotLaughAudioEl.preload = 'auto';
+        mascotLaughAudioEl.addEventListener('ended', function () { if (mascotLaughing) mascotFinishLaugh(); });
+      }
+      mascotLaughAudioEl.currentTime = 0;
+      var p = mascotLaughAudioEl.play();
+      if (p && p.catch) p.catch(function () { /* 自动播放被拦时只放动画 */ });
+    } catch (e) { /* 无音频支持时只放动画 */ }
+  }
+  if (mascotLaughTimer) clearTimeout(mascotLaughTimer);
+  mascotLaughTimer = setTimeout(function () { if (mascotLaughing) mascotFinishLaugh(); }, MASCOT_LAUGH_MS);
+}
 function mascotBigLaugh() {
   var side = mascotSide();
   if (!side) return;
   if (mascotTapTimer) { clearTimeout(mascotTapTimer); mascotTapTimer = null; }
   mascotLastTapAt = 0;
-  side.classList.remove('lying', 'poked', 'stand-up');
-  void side.offsetWidth;
-  side.classList.add('laugh-big');
-  mascotBurst('😂 哈哈哈哈');
-  mascotPlayLaugh(true);
-  setTimeout(function () {
-    if (!side.classList.contains('laugh-big')) return;
-    side.classList.remove('laugh-big');
-    side.classList.add('lying');
-    mascotSettings.lying = true;
-    saveMascotSettings();
-  }, 3600);
+  if (mascotLaughing || mascotLaughLoading) { mascotStopLaugh(); return; }
+  if (mascotLaughImgReady) { mascotStartLaugh(); return; }
+  // 懒加载：首次大笑才拉 1.3M 动画图，等图就绪再图声同步开播
+  mascotLaughLoading = true;
+  mascotBurst('😂 …');
+  var pre = new Image();
+  pre.onload = function () {
+    mascotLaughImgReady = true;
+    if (mascotLaughLoading) mascotStartLaugh();
+  };
+  pre.onerror = function () {
+    // 素材加载失败：退回 CSS 大笑 + 合成笑声
+    mascotLaughLoading = false;
+    side.classList.remove('lying', 'poked', 'stand-up');
+    void side.offsetWidth;
+    side.classList.add('laugh-big');
+    mascotBurst('😂 哈哈哈哈');
+    mascotPlayLaugh(true);
+    setTimeout(function () {
+      if (!side.classList.contains('laugh-big')) return;
+      side.classList.remove('laugh-big');
+      side.classList.add('lying');
+      mascotSettings.lying = true;
+      saveMascotSettings();
+    }, 3600);
+  };
+  pre.src = MASCOT_LAUGH_SRC;
 }
 function mascotStopLaugh() {
   var side = mascotSide();
   if (!side) return;
-  side.classList.remove('laugh-big');
+  if (mascotLaughTimer) { clearTimeout(mascotLaughTimer); mascotLaughTimer = null; }
+  mascotLaughing = false;
+  mascotLaughLoading = false;
+  if (mascotLaughAudioEl) { try { mascotLaughAudioEl.pause(); mascotLaughAudioEl.currentTime = 0; } catch (e) {} }
+  mascotRestoreIdle();
   mascotStand();
 }
 function mascotHandleTap() {
@@ -2048,6 +2124,10 @@ function mascotHandleTap() {
     return;
   }
   mascotLastTapAt = now;
+  if (mascotLaughing || mascotLaughLoading) {
+    mascotTapTimer = setTimeout(function () { mascotLastTapAt = 0; mascotTapTimer = null; }, 340);
+    return;
+  }
   mascotPoke();
   mascotTapTimer = setTimeout(function () {
     mascotLastTapAt = 0;
@@ -2057,7 +2137,7 @@ function mascotHandleTap() {
 }
 function mascotTrackEyes(x, y) {
   var side = mascotSide();
-  if (!side || mascotDrag || side.classList.contains('lying') || mascotSettings.hidden) return;
+  if (!side || mascotDrag || mascotLaughing || side.classList.contains('lying') || mascotSettings.hidden) return;
   var r = side.getBoundingClientRect();
   var ang = Math.max(-10, Math.min(10, (x - (r.left + r.width / 2)) / 12));
   side.style.transform = 'rotate(' + ang.toFixed(1) + 'deg)';
@@ -2125,7 +2205,7 @@ function mascotOpenMenu(e) {
     var act = btn.getAttribute('data-mascot-act');
     if (act === 'laugh') mascotBigLaugh();
     if (act === 'stop') mascotStopLaugh();
-    if (act === 'sound') { mascotSettings.sound = !mascotSettings.sound; saveMascotSettings(); }
+    if (act === 'sound') { mascotSettings.sound = !mascotSettings.sound; saveMascotSettings(); if (!mascotSettings.sound && mascotLaughAudioEl) { try { mascotLaughAudioEl.pause(); } catch (e) {} } }
     if (act === 'size-small') { mascotSettings.size = 'small'; saveMascotSettings(); applyMascotSettings(); }
     if (act === 'size-standard') { mascotSettings.size = 'standard'; saveMascotSettings(); applyMascotSettings(); }
     if (act === 'size-large') { mascotSettings.size = 'large'; saveMascotSettings(); applyMascotSettings(); }
@@ -2136,7 +2216,7 @@ function mascotOpenMenu(e) {
       side.style.left = ''; side.style.top = ''; side.style.right = '';
       saveMascotSettings();
     }
-    if (act === 'hide') { mascotSettings.hidden = true; saveMascotSettings(); applyMascotSettings(); }
+    if (act === 'hide') { if (mascotLaughing || mascotLaughLoading) mascotStopLaugh(); mascotSettings.hidden = true; saveMascotSettings(); applyMascotSettings(); }
     menu.remove();
   });
   var close = function (ev) { if (!menu.contains(ev.target)) { menu.remove(); document.removeEventListener('pointerdown', close, true); } };
@@ -2448,8 +2528,8 @@ var CDN_XLSX = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
    起因：手机上 cdn.jsdelivr.net 主脚本直接加载失败，整条识别链就断了。 */
 var TESS_RUNTIME_SOURCES = [
   {
-    script: 'assets/tesseract.min.js?v=2.6.6',
-    workerPath: 'assets/tesseract-worker.min.js?v=2.6.6'
+    script: 'assets/tesseract.min.js?v=2.6.7',
+    workerPath: 'assets/tesseract-worker.min.js?v=2.6.7'
   },
   {
     script: 'https://fastly.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
@@ -2947,7 +3027,7 @@ function buildOcrDebugData(data, image, parsed) {
   return {
     format: 'luoshitong-ocr-debug',
     schemaVersion: 1,
-    appVersion: '2.6.6',
+    appVersion: '2.6.7',
     exportedAt: new Date().toISOString(),
     language: 'chi_sim+eng',
     image: {

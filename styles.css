@@ -1,4 +1,4 @@
-/* 漯食通 v2.6.6 · 移动优先 · Quiet Campus */
+/* 漯食通 v2.6.7 · 移动优先 · Quiet Campus */
 :root {
   --accent: #e86a17;
   --accent-dark: #c85a10;
@@ -445,6 +445,8 @@ code { background: #ededf0; color: #47474c; border-radius: 6px; }
 .brand-side.dragging .brand-logo { animation: none; }
 .brand-side.poked .brand-logo { animation: mascotPoke .5s cubic-bezier(.2,.8,.2,1); }
 .brand-side.laugh-big .brand-logo { animation: mascotLaughBig 3.6s cubic-bezier(.2,.8,.2,1) both; }
+.brand-side.laugh-real .brand-logo { animation: none; width: 96px; height: 96px; border-radius: 0; object-fit: contain; background: transparent; box-shadow: none; }
+.brand-side.laugh-real .brand-try { display: none; }
 .brand-side.lying .brand-logo { animation: none; transform: rotate(90deg) translateY(8px); }
 .brand-side.stand-up .brand-logo { animation: mascotStandUp .42s cubic-bezier(.2,.8,.2,1); }
 .brand-side.size-small .brand-logo { width: 28px; height: 28px; }
