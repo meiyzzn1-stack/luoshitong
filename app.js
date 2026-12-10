@@ -1,4 +1,4 @@
-/* 漯食通 v2.6.13 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
+/* 漯食通 v2.6.14 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -83,7 +83,7 @@ var WEEK1 = new Date(2026, 7, 31); // 2026-08-31 第 1 周
 // 本校固定节次时间（导入新班级时默认沿用）
 var DEFAULT_PERIODS = [
   { slot: 1, periods: [1, 2], label: '第一、二节', start: '08:20', end: '09:50' },
-  { slot: 2, periods: [3, 4], label: '第三、四节', start: '10:10', end: '11:40' },
+  { slot: 2, periods: [3, 4], label: '第三、四节', start: '10:10', end: '11:50' },
   { slot: 3, periods: [5, 6], label: '第五、六节', start: '14:40', end: '16:10' },
   { slot: 4, periods: [7, 8], label: '第七、八节', start: '16:20', end: '17:50' },
   { slot: 5, periods: [9, 10], label: '第九、十节', start: '18:40', end: '20:10' }
@@ -401,7 +401,7 @@ function updateHeaderDate() {
 function afterClassLoaded() {
   classLoadFailed = false;
   if (TT.meta && TT.meta.week1Start) {
-    // v2.6.13 周次修正迁移：旧导入班级存的 2026-09-07 按新锚点 2026-08-31 算
+    // v2.6.14 周次修正迁移：旧导入班级存的 2026-09-07 按新锚点 2026-08-31 算
     if (String(TT.meta.week1Start) === '2026-09-07') TT.meta.week1Start = '2026-08-31';
     var p = String(TT.meta.week1Start).split('-');
     if (p.length === 3) WEEK1 = new Date(+p[0], +p[1] - 1, +p[2]);
@@ -1207,7 +1207,7 @@ var QZXY_VERSION = '6.5.28';
 var QZXY_CONFIG_KEYS = 'module_list,advertise_type,question_list,service_phone_list,banner_list_app,activity_list_app,aliCard_popup_config';
 var CDN_QZXY_MD5 = 'https://cdn.jsdelivr.net/npm/blueimp-md5@2.19.0/js/md5.min.js';
 var CDN_QZXY_MD5_BACKUP = 'https://cdn.bootcdn.net/ajax/libs/blueimp-md5/2.19.0/js/md5.min.js';
-var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.6.13';
+var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.6.14';
 var QZXY_SESSION_KEY = 'luoshitong_qzxy_session';
 var QZXY_DEVICES_KEY = 'luoshitong_qzxy_devices';
 var QZXY_REFRESH_MS = 30000;
@@ -2084,8 +2084,8 @@ var mascotDrag = null;
 var mascotSettings = null;
 var mascotMenu = null;
 var MASCOT_IDLE_SRC = 'assets/naiwa.webp';
-var MASCOT_LAUGH_SRC = 'assets/naiwa-laugh.webp?v=2.6.13';
-var MASCOT_LAUGH_AUDIO_SRC = 'assets/naiwa-laugh.mp3?v=2.6.13';
+var MASCOT_LAUGH_SRC = 'assets/naiwa-laugh.webp?v=2.6.14';
+var MASCOT_LAUGH_AUDIO_SRC = 'assets/naiwa-laugh.mp3?v=2.6.14';
 var MASCOT_LAUGH_MS = 17000;
 var mascotLaughing = false;
 var mascotLaughLoading = false;
@@ -2794,8 +2794,8 @@ var CDN_XLSX = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
    起因：手机上 cdn.jsdelivr.net 主脚本直接加载失败，整条识别链就断了。 */
 var TESS_RUNTIME_SOURCES = [
   {
-    script: 'assets/tesseract.min.js?v=2.6.13',
-    workerPath: 'assets/tesseract-worker.min.js?v=2.6.13'
+    script: 'assets/tesseract.min.js?v=2.6.14',
+    workerPath: 'assets/tesseract-worker.min.js?v=2.6.14'
   },
   {
     script: 'https://fastly.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
@@ -3293,7 +3293,7 @@ function buildOcrDebugData(data, image, parsed) {
   return {
     format: 'luoshitong-ocr-debug',
     schemaVersion: 1,
-    appVersion: '2.6.13',
+    appVersion: '2.6.14',
     exportedAt: new Date().toISOString(),
     language: 'chi_sim+eng',
     image: {
