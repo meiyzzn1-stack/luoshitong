@@ -1,4 +1,4 @@
-/* 漯食通 v2.6.12 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
+/* 漯食通 v2.6.13 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -401,7 +401,7 @@ function updateHeaderDate() {
 function afterClassLoaded() {
   classLoadFailed = false;
   if (TT.meta && TT.meta.week1Start) {
-    // v2.6.12 周次修正迁移：旧导入班级存的 2026-09-07 按新锚点 2026-08-31 算
+    // v2.6.13 周次修正迁移：旧导入班级存的 2026-09-07 按新锚点 2026-08-31 算
     if (String(TT.meta.week1Start) === '2026-09-07') TT.meta.week1Start = '2026-08-31';
     var p = String(TT.meta.week1Start).split('-');
     if (p.length === 3) WEEK1 = new Date(+p[0], +p[1] - 1, +p[2]);
@@ -1207,7 +1207,7 @@ var QZXY_VERSION = '6.5.28';
 var QZXY_CONFIG_KEYS = 'module_list,advertise_type,question_list,service_phone_list,banner_list_app,activity_list_app,aliCard_popup_config';
 var CDN_QZXY_MD5 = 'https://cdn.jsdelivr.net/npm/blueimp-md5@2.19.0/js/md5.min.js';
 var CDN_QZXY_MD5_BACKUP = 'https://cdn.bootcdn.net/ajax/libs/blueimp-md5/2.19.0/js/md5.min.js';
-var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.6.12';
+var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.6.13';
 var QZXY_SESSION_KEY = 'luoshitong_qzxy_session';
 var QZXY_DEVICES_KEY = 'luoshitong_qzxy_devices';
 var QZXY_REFRESH_MS = 30000;
@@ -1874,8 +1874,17 @@ function decodeQzxyQrFile(file) {
         { x: 0.35, y: 0.35, w: 0.65, h: 0.65 }
       ];
       var plans = [];
-      [1200, 800, 1800].forEach(function (size) {
+      [900, 1200, 700].forEach(function (size) {
         crops.forEach(function (crop) { plans.push({ size: size, mode: 0, crop: crop, rotate: 0 }); });
+      });
+      [0.65, 0.55, 0.45].forEach(function (tile) {
+        [0, 0.15, 0.3, 0.45].forEach(function (x) {
+          [0, 0.15, 0.3, 0.45, 0.55].forEach(function (y) {
+            if (x + tile <= 1.01 && y + tile <= 1.01) {
+              plans.push({ size: 900, mode: 0, crop: { x: x, y: y, w: tile, h: tile }, rotate: 0 });
+            }
+          });
+        });
       });
       crops.slice(0, 3).forEach(function (crop) {
         plans.push({ size: 1200, mode: 1, crop: crop, rotate: 0 });
@@ -2075,8 +2084,8 @@ var mascotDrag = null;
 var mascotSettings = null;
 var mascotMenu = null;
 var MASCOT_IDLE_SRC = 'assets/naiwa.webp';
-var MASCOT_LAUGH_SRC = 'assets/naiwa-laugh.webp?v=2.6.12';
-var MASCOT_LAUGH_AUDIO_SRC = 'assets/naiwa-laugh.mp3?v=2.6.12';
+var MASCOT_LAUGH_SRC = 'assets/naiwa-laugh.webp?v=2.6.13';
+var MASCOT_LAUGH_AUDIO_SRC = 'assets/naiwa-laugh.mp3?v=2.6.13';
 var MASCOT_LAUGH_MS = 17000;
 var mascotLaughing = false;
 var mascotLaughLoading = false;
@@ -2785,8 +2794,8 @@ var CDN_XLSX = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
    起因：手机上 cdn.jsdelivr.net 主脚本直接加载失败，整条识别链就断了。 */
 var TESS_RUNTIME_SOURCES = [
   {
-    script: 'assets/tesseract.min.js?v=2.6.12',
-    workerPath: 'assets/tesseract-worker.min.js?v=2.6.12'
+    script: 'assets/tesseract.min.js?v=2.6.13',
+    workerPath: 'assets/tesseract-worker.min.js?v=2.6.13'
   },
   {
     script: 'https://fastly.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
@@ -3284,7 +3293,7 @@ function buildOcrDebugData(data, image, parsed) {
   return {
     format: 'luoshitong-ocr-debug',
     schemaVersion: 1,
-    appVersion: '2.6.12',
+    appVersion: '2.6.13',
     exportedAt: new Date().toISOString(),
     language: 'chi_sim+eng',
     image: {
