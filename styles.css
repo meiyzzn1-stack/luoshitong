@@ -1115,3 +1115,47 @@ details summary { color: var(--muted); font-size: 10.5px; }
 
 #qzxy-scan-wrap { margin: 10px 0; }
 #qzxy-scan-video { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 16px; background: #111; }
+
+/* v2.7.0 可选深色主题（默认浅色外观不变，仅 html[data-theme="dark"] 生效） */
+.grid-head .pill { padding: 0 5px; font-size: 9px; vertical-align: 1px; }
+html[data-theme="dark"] {
+  --bg: #111113;
+  --card: #1c1c1f;
+  --text: #f5f5f7;
+  --muted: #a1a1a6;
+  --line: rgba(255, 255, 255, .1);
+  --accent-soft: #2c2c2f;
+  color-scheme: dark;
+}
+html[data-theme="dark"] body { background: var(--bg); color: var(--text); }
+html[data-theme="dark"] .app-header { background: #1c1c1f; color: var(--text); border-bottom-color: var(--line); }
+html[data-theme="dark"] .brand-sub, html[data-theme="dark"] .view-intro p,
+html[data-theme="dark"] .today-intro p { color: var(--muted); }
+html[data-theme="dark"] .brand-logo { background: #1c1c1f; }
+html[data-theme="dark"] .card, html[data-theme="dark"] .item,
+html[data-theme="dark"] .course-timeline, html[data-theme="dark"] .soft-note {
+  background: rgba(28, 28, 31, .94); border-color: var(--line); color: var(--text);
+}
+html[data-theme="dark"] .tabbar { background: rgba(28, 28, 31, .88); border-color: var(--line); }
+html[data-theme="dark"] input, html[data-theme="dark"] select, html[data-theme="dark"] textarea,
+html[data-theme="dark"] .class-picker select, html[data-theme="dark"] #onboarding-search {
+  background: #2c2c2f; border-color: var(--line); color: var(--text);
+}
+html[data-theme="dark"] .btn { background: #2c2c2f; color: var(--text); }
+html[data-theme="dark"] .btn-primary { background: var(--accent); color: #fff; }
+html[data-theme="dark"] .btn-danger { background: #3a2323; color: #ff8a8a; }
+html[data-theme="dark"] .back-btn, html[data-theme="dark"] .week-switch .btn { background: rgba(44, 44, 47, .9); color: var(--muted); }
+html[data-theme="dark"] .hub-icon { background: #2c2c2f; color: #d6d6da; }
+html[data-theme="dark"] .grid-scroll, html[data-theme="dark"] .grid-cell { background: #1c1c1f; }
+html[data-theme="dark"] .grid-head { background: #242427; }
+html[data-theme="dark"] .grid-slot { background: #1c1c1f; }
+html[data-theme="dark"] .modal, html[data-theme="dark"] .onboarding-card { background: #1c1c1f; color: var(--text); }
+html[data-theme="dark"] .onboarding-overlay { background: #111113; }
+html[data-theme="dark"] .onboarding-option, html[data-theme="dark"] .subtab { background: #2c2c2f; border-color: var(--line); color: var(--text); }
+html[data-theme="dark"] .power-mode { background: #242427; border-color: var(--line); }
+html[data-theme="dark"] .power-mode .power-platform-url { background: #1c1c1f; }
+html[data-theme="dark"] .warn { background: #3a2323; border-color: #5c3434; color: #ff9d9d; }
+html[data-theme="dark"] .pill.done { background: #22301f; color: #9ccc8f; }
+html[data-theme="dark"] .pill.overdue { background: #3a2323; color: #ff9d9d; }
+html[data-theme="dark"] code, html[data-theme="dark"] pre.ocr-raw { background: #2c2c2f; border-color: var(--line); }
+html[data-theme="dark"] .mascot-reveal { background: #2c2c2f; }
