@@ -1,4 +1,4 @@
-/* 漯食通 v2.6.11 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
+/* 漯食通 v2.6.12 · 纯前端，无后端，数据只存 localStorage；新手引导 + 多班级 + 课表导入 + 洗衣 + 趣智校园设备 + 创作者中心 */
 'use strict';
 
 var LS_KEY = 'luoshitong_v1';
@@ -401,7 +401,7 @@ function updateHeaderDate() {
 function afterClassLoaded() {
   classLoadFailed = false;
   if (TT.meta && TT.meta.week1Start) {
-    // v2.6.11 周次修正迁移：旧导入班级存的 2026-09-07 按新锚点 2026-08-31 算
+    // v2.6.12 周次修正迁移：旧导入班级存的 2026-09-07 按新锚点 2026-08-31 算
     if (String(TT.meta.week1Start) === '2026-09-07') TT.meta.week1Start = '2026-08-31';
     var p = String(TT.meta.week1Start).split('-');
     if (p.length === 3) WEEK1 = new Date(+p[0], +p[1] - 1, +p[2]);
@@ -1207,7 +1207,7 @@ var QZXY_VERSION = '6.5.28';
 var QZXY_CONFIG_KEYS = 'module_list,advertise_type,question_list,service_phone_list,banner_list_app,activity_list_app,aliCard_popup_config';
 var CDN_QZXY_MD5 = 'https://cdn.jsdelivr.net/npm/blueimp-md5@2.19.0/js/md5.min.js';
 var CDN_QZXY_MD5_BACKUP = 'https://cdn.bootcdn.net/ajax/libs/blueimp-md5/2.19.0/js/md5.min.js';
-var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.6.11';
+var QZXY_QR_ASSET = 'assets/jsQR.js?v=2.6.12';
 var QZXY_SESSION_KEY = 'luoshitong_qzxy_session';
 var QZXY_DEVICES_KEY = 'luoshitong_qzxy_devices';
 var QZXY_REFRESH_MS = 30000;
@@ -1815,31 +1815,48 @@ function decodeQzxyQrFile(file) {
     });
     return imagePromise;
   }
-  function drawQr(maxSide, binarize) {
+  function drawQr(maxSide, mode, crop, rotate) {
     return loadImage().then(function (img) {
       var sourceW = img.naturalWidth || img.width;
       var sourceH = img.naturalHeight || img.height;
       if (!sourceW || !sourceH) throw new Error('照片尺寸无效');
-      var largest = Math.max(sourceW, sourceH);
-      var scale = largest > maxSide ? maxSide / largest : (largest < 700 ? Math.min(2.5, 1200 / largest) : 1);
-      var w = Math.max(1, Math.round(sourceW * scale));
-      var h = Math.max(1, Math.round(sourceH * scale));
+      crop = crop || { x: 0, y: 0, w: 1, h: 1 };
+      var sx = Math.round(sourceW * crop.x), sy = Math.round(sourceH * crop.y);
+      var sw = Math.max(1, Math.round(sourceW * crop.w)), sh = Math.max(1, Math.round(sourceH * crop.h));
+      var largest = Math.max(sw, sh);
+      var scale = largest > maxSide ? maxSide / largest : Math.min(3, maxSide / largest);
+      var w = Math.max(1, Math.round(sw * scale));
+      var h = Math.max(1, Math.round(sh * scale));
       var canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
+      var swap = rotate === 90 || rotate === 270;
+      canvas.width = swap ? h : w;
+      canvas.height = swap ? w : h;
       var ctx = canvas.getContext('2d', { willReadFrequently: true });
       if (!ctx) throw new Error('浏览器无法读取照片像素');
       ctx.fillStyle = '#fff';
-      ctx.fillRect(0, 0, w, h);
-      ctx.drawImage(img, 0, 0, w, h);
-      var imageData = ctx.getImageData(0, 0, w, h);
-      if (binarize) {
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.save();
+      ctx.translate(canvas.width / 2, canvas.height / 2);
+      ctx.rotate((rotate || 0) * Math.PI / 180);
+      ctx.drawImage(img, sx, sy, sw, sh, -w / 2, -h / 2, w, h);
+      ctx.restore();
+      if (mode) {
+        var imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
         var pixels = imageData.data;
-        for (var i = 0; i < pixels.length; i += 4) {
-          var gray = pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114;
-          var bit = gray > 150 ? 255 : 0;
+        var min = 255, max = 0, i, gray;
+        for (i = 0; i < pixels.length; i += 4) {
+          gray = pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114;
+          if (gray < min) min = gray;
+          if (gray > max) max = gray;
+        }
+        var range = Math.max(1, max - min);
+        for (i = 0; i < pixels.length; i += 4) {
+          gray = pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114;
+          var stretched = (gray - min) * 255 / range;
+          var bit = mode === 2 ? (stretched > 150 ? 255 : 0) : stretched;
           pixels[i] = pixels[i + 1] = pixels[i + 2] = bit;
         }
+        ctx.putImageData(imageData, 0, 0);
       }
       return canvas;
     });
@@ -1847,25 +1864,104 @@ function decodeQzxyQrFile(file) {
   return nativeDetect().then(function (nativeValue) {
     if (nativeValue) return nativeValue;
     return loadQzxyQrLibrary().then(function () {
-      var sizes = [1600, 2200];
-      var attempt = function (si, mode) {
-        if (si >= sizes.length) return '';
-        return drawQr(sizes[si], mode === 1).then(function (canvas) {
+      var crops = [
+        { x: 0, y: 0, w: 1, h: 1 },
+        { x: 0.15, y: 0.15, w: 0.7, h: 0.7 },
+        { x: 0.25, y: 0.25, w: 0.5, h: 0.5 },
+        { x: 0, y: 0, w: 0.65, h: 0.65 },
+        { x: 0.35, y: 0, w: 0.65, h: 0.65 },
+        { x: 0, y: 0.35, w: 0.65, h: 0.65 },
+        { x: 0.35, y: 0.35, w: 0.65, h: 0.65 }
+      ];
+      var plans = [];
+      [1200, 800, 1800].forEach(function (size) {
+        crops.forEach(function (crop) { plans.push({ size: size, mode: 0, crop: crop, rotate: 0 }); });
+      });
+      crops.slice(0, 3).forEach(function (crop) {
+        plans.push({ size: 1200, mode: 1, crop: crop, rotate: 0 });
+        plans.push({ size: 1200, mode: 2, crop: crop, rotate: 0 });
+      });
+      [90, 180, 270].forEach(function (rotate) {
+        plans.push({ size: 1200, mode: 0, crop: crops[0], rotate: rotate });
+        plans.push({ size: 1200, mode: 0, crop: crops[1], rotate: rotate });
+      });
+      var attempt = function (index) {
+        if (index >= plans.length) return '';
+        var plan = plans[index];
+        return drawQr(plan.size, plan.mode, plan.crop, plan.rotate).then(function (canvas) {
           var ctx = canvas.getContext('2d', { willReadFrequently: true });
           var imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
           var code = jsQR(imageData.data, imageData.width, imageData.height, {
             inversionAttempts: 'attemptBoth'
           });
           if (code && code.data) return String(code.data);
-          if (mode === 0) return attempt(si, 1);
-          return attempt(si + 1, 0);
-        });
+          return attempt(index + 1);
+        }).catch(function () { return attempt(index + 1); });
       };
-      return attempt(0, 0);
+      return attempt(0);
     });
   }).then(function (value) {
     if (!value) throw new Error('照片里没有识别到清晰二维码，请靠近二维码重拍，或粘贴二维码原文');
     return value;
+  });
+}
+var qzxyScanStream = null;
+var qzxyScanTimer = null;
+function stopQzxyScan() {
+  if (qzxyScanTimer) { clearInterval(qzxyScanTimer); qzxyScanTimer = null; }
+  if (qzxyScanStream) {
+    qzxyScanStream.getTracks().forEach(function (track) { track.stop(); });
+    qzxyScanStream = null;
+  }
+  var wrap = $('#qzxy-scan-wrap');
+  var video = $('#qzxy-scan-video');
+  if (video) video.srcObject = null;
+  if (wrap) wrap.hidden = true;
+}
+function startQzxyScan() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    qzxySetStatus('#qzxy-device-status', '这个浏览器不支持摄像头扫码，请用拍照或选图识别', true);
+    return;
+  }
+  stopQzxyScan();
+  qzxySetStatus('#qzxy-device-status', '正在打开摄像头…');
+  loadQzxyQrLibrary().then(function () {
+    return navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      audio: false
+    });
+  }).then(function (stream) {
+    qzxyScanStream = stream;
+    var wrap = $('#qzxy-scan-wrap');
+    var video = $('#qzxy-scan-video');
+    wrap.hidden = false;
+    video.srcObject = stream;
+    return video.play();
+  }).then(function () {
+    qzxySetStatus('#qzxy-device-status', '摄像头已打开，对准设备二维码…');
+    var video = $('#qzxy-scan-video');
+    var canvas = document.createElement('canvas');
+    qzxyScanTimer = setInterval(function () {
+      if (!video.videoWidth || !video.videoHeight) return;
+      var side = Math.min(video.videoWidth, video.videoHeight);
+      var size = 900;
+      canvas.width = size; canvas.height = size;
+      var ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(video, (video.videoWidth - side) / 2, (video.videoHeight - side) / 2, side, side, 0, 0, size, size);
+      var imageData = ctx.getImageData(0, 0, size, size);
+      var code = jsQR(imageData.data, size, size, { inversionAttempts: 'attemptBoth' });
+      if (code && code.data) {
+        var value = String(code.data);
+        stopQzxyScan();
+        $('#qzxy-device-code').value = value;
+        qzxySetStatus('#qzxy-device-status', '扫码成功，正在添加设备…');
+        qzxyAddDeviceFromCode(value);
+      }
+    }, 220);
+  }).catch(function (err) {
+    stopQzxyScan();
+    var denied = err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError');
+    qzxySetStatus('#qzxy-device-status', denied ? '摄像头权限被拒绝，请在浏览器设置里允许摄像头，或用拍照识别' : '摄像头打开失败，请用拍照或选图识别', true);
   });
 }
 function loadQzxyQrLibrary() {
@@ -1979,8 +2075,8 @@ var mascotDrag = null;
 var mascotSettings = null;
 var mascotMenu = null;
 var MASCOT_IDLE_SRC = 'assets/naiwa.webp';
-var MASCOT_LAUGH_SRC = 'assets/naiwa-laugh.webp?v=2.6.11';
-var MASCOT_LAUGH_AUDIO_SRC = 'assets/naiwa-laugh.mp3?v=2.6.11';
+var MASCOT_LAUGH_SRC = 'assets/naiwa-laugh.webp?v=2.6.12';
+var MASCOT_LAUGH_AUDIO_SRC = 'assets/naiwa-laugh.mp3?v=2.6.12';
 var MASCOT_LAUGH_MS = 17000;
 var mascotLaughing = false;
 var mascotLaughLoading = false;
@@ -2565,6 +2661,8 @@ function bindEvents() {
       .catch(function (e) { qzxyHandleError(e, '#qzxy-status', '余额刷新失败：'); });
   });
   $('#qzxy-logout').addEventListener('click', qzxyLogout);
+  $('#qzxy-scan-btn').addEventListener('click', startQzxyScan);
+  $('#qzxy-scan-stop').addEventListener('click', stopQzxyScan);
   $('#qzxy-qr-file').addEventListener('change', function (e) {
     var file = e.target.files[0];
     if (file) {
@@ -2687,8 +2785,8 @@ var CDN_XLSX = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
    起因：手机上 cdn.jsdelivr.net 主脚本直接加载失败，整条识别链就断了。 */
 var TESS_RUNTIME_SOURCES = [
   {
-    script: 'assets/tesseract.min.js?v=2.6.11',
-    workerPath: 'assets/tesseract-worker.min.js?v=2.6.11'
+    script: 'assets/tesseract.min.js?v=2.6.12',
+    workerPath: 'assets/tesseract-worker.min.js?v=2.6.12'
   },
   {
     script: 'https://fastly.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js',
@@ -3186,7 +3284,7 @@ function buildOcrDebugData(data, image, parsed) {
   return {
     format: 'luoshitong-ocr-debug',
     schemaVersion: 1,
-    appVersion: '2.6.11',
+    appVersion: '2.6.12',
     exportedAt: new Date().toISOString(),
     language: 'chi_sim+eng',
     image: {

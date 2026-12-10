@@ -17,7 +17,7 @@
 <title>漯食通 · 漯河食品工程职业大学</title>
 <link rel="icon" type="image/webp" href="assets/naiwa.webp">
 <link rel="apple-touch-icon" href="assets/naiwa.webp">
-<link rel="stylesheet" href="styles.css?v=2.6.11">
+<link rel="stylesheet" href="styles.css?v=2.6.12">
 </head>
 <body>
 <header class="app-header">
@@ -267,7 +267,7 @@
           <div class="muted">漯食通是咱学校学生自做的开源校园助手，一个页面搞定课表、作业、成绩、快递、电费洗衣。</div>
         </div>
       </div>
-      <p class="muted">版本 v2.6.11 · 开源协议 MIT · <a href="https://github.com/meiyzzn1-stack/luoshitong" target="_blank" rel="noopener">GitHub 仓库</a></p>
+      <p class="muted">版本 v2.6.12 · 开源协议 MIT · <a href="https://github.com/meiyzzn1-stack/luoshitong" target="_blank" rel="noopener">GitHub 仓库</a></p>
     </div>
     <div class="card hub-card" data-goto="feedback">
       <h2>建议反馈</h2>
@@ -511,8 +511,14 @@
         <p class="muted">扫描设备上的二维码，或者手动粘贴二维码原文 / 12 位设备 MAC。每台设备只需添加一次。</p>
         <div class="btn-row">
           <input type="file" id="qzxy-qr-file" accept="image/*" hidden>
+          <button class="btn btn-primary" id="qzxy-scan-btn" type="button">摄像头扫码</button>
           <label class="btn" for="qzxy-qr-file">拍照或选图识别</label>
           <button class="btn" id="qzxy-device-clear" type="button">清空已添加设备</button>
+        </div>
+        <div id="qzxy-scan-wrap" hidden>
+          <video id="qzxy-scan-video" playsinline muted></video>
+          <p class="hint">把设备二维码对准画面中央，保持 15–25 厘米，识别成功会自动添加。</p>
+          <button class="btn" id="qzxy-scan-stop" type="button">关闭摄像头</button>
         </div>
         <label>二维码原文或 MAC
           <input id="qzxy-device-code" type="text" autocomplete="off" placeholder="如 KLCXKJ-Water,M,C47FFFFFFFFF">
@@ -536,6 +542,6 @@
 </nav>
 
 <div id="modal-root"></div>
-<script src="app.js?v=2.6.11"></script>
+<script src="app.js?v=2.6.12"></script>
 </body>
 </html>
